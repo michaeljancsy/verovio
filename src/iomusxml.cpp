@@ -1298,11 +1298,6 @@ bool MusicXmlInput::ReadMusicXml(pugi::xml_node root)
     m_doc->ConvertMarkupDoc();
 
     // clean up stacks
-    if (!m_beamspanStack.empty()) {
-        LogWarning("MusicXML import: There are %d beamspans left without ending", m_beamspanStack.size());
-        m_beamspanStack.clear();
-    }
-
     if (!m_tieStack.empty()) {
         LogWarning("MusicXML import: There are %d ties left open", m_tieStack.size());
         m_tieStack.clear();
@@ -1908,6 +1903,10 @@ bool MusicXmlInput::ReadMusicXmlPart(pugi::xml_node node, Section *section, shor
     if (!m_hairpinStack.empty()) {
         LogWarning("MusicXML import: There are %d hairpins left open", m_hairpinStack.size());
         m_hairpinStack.clear();
+    }
+    if (!m_beamspanStack.empty()) {
+        LogWarning("MusicXML import: There are %d beamspans left without ending", m_beamspanStack.size());
+        m_beamspanStack.clear();
     }
 
     return false;
