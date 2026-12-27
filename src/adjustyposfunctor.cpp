@@ -9,6 +9,7 @@
 
 //----------------------------------------------------------------------------
 
+#include "beam.h"
 #include "beamspan.h"
 #include "calcalignmentpitchposfunctor.h"
 #include "calcstemfunctor.h"
@@ -153,6 +154,111 @@ void AdjustCrossStaffYPosFunctor::MoveTupletsOffBeam(const BeamSpan *beamSpan, c
             if (part) part->SetDrawingYRel(part->GetDrawingYRel() + shift);
         }
     }
+}
+
+FunctorCode AdjustCrossStaffYPosFunctor::VisitTupletEnd(Tuplet *tuplet)
+{
+    // The numbers and brackets of nested tuplets would need to be kept clear of each other
+    if (tuplet->GetFirstAncestor(TUPLET) || tuplet->FindDescendantByType(TUPLET)) return FUNCTOR_CONTINUE;
+
+    TupletBracket *bracket = vrv_cast<TupletBracket *>(tuplet->GetFirst(TUPLET_BRACKET));
+    TupletNum *num = vrv_cast<TupletNum *>(tuplet->GetFirst(TUPLET_NUM));
+    Beam *numBeam = tuplet->GetNumAlignedBeam();
+    Beam *bracketBeam = tuplet->GetBracketAlignedBeam();
+
+    // A number in a bracket follows the bracket
+    if (num && num->HasSelfBB() && !num->GetAlignedBracket() && numBeam
+        && (numBeam->m_drawingPlace == BEAMPLACE_mixed)) {
+        this->CalcMixedBeam(numBeam);
+        const BeamSegment &segment = numBeam->m_beamSegment;
+        const int x = num->GetDrawingXMid(m_doc);
+        const int width = num->GetSelfRight() - num->GetSelfLeft();
+        const data_STAFFREL_basic side = tuplet->HasNumPlace()
+            ? tuplet->GetNumPlace()
+            : this->GetFreeSide(numBeam, x, width, tuplet->GetDrawingNumPos());
+        const int beamY = segment.GetStartingY() + segment.m_beamSlope * (x - segment.GetStartingX());
+        const int y
+            = beamY + this->CalcOffsetFromBeam(tuplet, numBeam, segment, side, x - width / 2, x + width / 2);
+        num->SetDrawingYRel(num->GetDrawingYRel() + y - num->GetDrawingY());
+    }
+
+    // Brackets with rests keep the position that is clear of the rests
+    if (bracket && bracket->HasSelfBB() && bracketBeam && (bracketBeam->m_drawingPlace == BEAMPLACE_mixed)
+        && !tuplet->FindDescendantByType(REST)) {
+        this->CalcMixedBeam(bracketBeam);
+        // The position of the bracket is relative to the beam
+        bracket->SetDrawingYRel(this->CalcOffsetFromBeam(tuplet, bracketBeam, bracketBeam->m_beamSegment,
+            tuplet->GetDrawingBracketPos(), bracket->GetDrawingXLeft(), bracket->GetDrawingXRight()));
+        bracket->SetDrawingYRelLeft(0);
+        bracket->SetDrawingYRelRight(0);
+    }
+
+    return FUNCTOR_CONTINUE;
+}
+
+void AdjustCrossStaffYPosFunctor::CalcMixedBeam(Beam *beam) const
+{
+    // Same as when drawing the beam. The staff position might have changed
+    beam->m_beamSegment.InitCoordRefs(beam->GetElementCoords());
+    Layer *layer = vrv_cast<Layer *>(beam->GetFirstAncestor(LAYER));
+    beam->m_beamSegment.CalcBeam(layer, beam->m_beamStaff, m_doc, beam, beam->GetPlace());
+}
+
+int AdjustCrossStaffYPosFunctor::CalcOffsetFromBeam(const Tuplet *tuplet, const BeamDrawingInterface *beam,
+    const BeamSegment &segment, data_STAFFREL_basic side, int left, int right) const
+{
+    const bool isAbove = (side == STAFFREL_basic_above);
+    const data_BEAMPLACE flagSide = isAbove ? BEAMPLACE_above : BEAMPLACE_below;
+    const int margin = 2 * m_doc->GetDrawingUnit(beam->m_beamStaff->m_drawingStaffSize);
+
+    int offset = margin;
+    // The y position of a mixed beam is its top
+    if (!isAbove && (beam->m_drawingPlace == BEAMPLACE_mixed)) offset += beam->m_beamWidthBlack;
+
+    // The additional beams can be on the same side
+    int additionalBeams = 0;
+    for (const BeamElementCoord *coord : segment.m_beamElementCoordRefs) {
+        if ((coord->m_partialFlagPlace == flagSide) && (coord->m_element->GetFirstAncestor(TUPLET) == tuplet)) {
+            additionalBeams = std::max(additionalBeams, coord->m_dur - DURATION_8);
+        }
+    }
+    offset += additionalBeams * beam->m_beamWidth;
+
+    // Articulations can be there too
+    for (const Object *artic : tuplet->FindAllDescendantsByType(ARTIC)) {
+        if (!artic->HasSelfBB() || (artic->GetSelfRight() < left) || (artic->GetSelfLeft() > right)) continue;
+        const int articX = (artic->GetSelfLeft() + artic->GetSelfRight()) / 2;
+        const int beamY = segment.GetStartingY() + segment.m_beamSlope * (articX - segment.GetStartingX());
+        const int height = isAbove ? artic->GetSelfTop() - beamY : beamY - artic->GetSelfBottom();
+        offset = std::max(offset, height + margin);
+    }
+
+    return isAbove ? offset : -offset;
+}
+
+data_STAFFREL_basic AdjustCrossStaffYPosFunctor::GetFreeSide(
+    const Beam *beam, int x, int width, data_STAFFREL_basic preferredSide) const
+{
+    bool isAboveFree = true;
+    bool isBelowFree = true;
+    for (const BeamElementCoord *coord : beam->m_beamSegment.m_beamElementCoordRefs) {
+        const LayerElement *element = coord->m_element;
+        bool isAbove = false;
+        if (coord->m_stem) {
+            if (std::abs(coord->m_x - x) > width) continue;
+            isAbove = (coord->m_stem->GetDrawingStemDir() == STEMDIRECTION_down);
+        }
+        else if (element->Is(REST) && element->HasSelfBB()) {
+            if ((element->GetSelfLeft() > x + width) || (element->GetSelfRight() < x - width)) continue;
+            isAbove = (element->GetDrawingY() > coord->m_yBeam);
+        }
+        else {
+            continue;
+        }
+        (isAbove ? isAboveFree : isBelowFree) = false;
+    }
+    if (isAboveFree == isBelowFree) return preferredSide;
+    return isAboveFree ? STAFFREL_basic_above : STAFFREL_basic_below;
 }
 
 } // namespace vrv

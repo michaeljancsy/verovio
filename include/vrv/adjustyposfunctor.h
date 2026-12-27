@@ -74,7 +74,7 @@ public:
     /*
      * Abstract base implementation
      */
-    bool ImplementsEndInterface() const override { return false; }
+    bool ImplementsEndInterface() const override { return true; }
 
     /*
      * Functor interface
@@ -82,6 +82,7 @@ public:
     ///@{
     FunctorCode VisitChord(Chord *chord) override;
     FunctorCode VisitSystem(System *system) override;
+    FunctorCode VisitTupletEnd(Tuplet *tuplet) override;
     ///@}
 
 protected:
@@ -89,6 +90,14 @@ protected:
 private:
     // Move the tuplet numbers and brackets that the beam comes too close to when the staves are moved
     void MoveTupletsOffBeam(const BeamSpan *beamSpan, const BeamSpanSegment *segment) const;
+    // Calculate a beam between the staves again when these have been moved
+    void CalcMixedBeam(Beam *beam) const;
+    // The distance from the beam that a tuplet number or bracket from left to right needs on this side of it
+    int CalcOffsetFromBeam(const Tuplet *tuplet, const BeamDrawingInterface *beam, const BeamSegment &segment,
+        data_STAFFREL_basic side, int left, int right) const;
+    // The side of a mixed beam where a tuplet number at x is clear of stems and rests
+    data_STAFFREL_basic GetFreeSide(
+        const Beam *beam, int x, int width, data_STAFFREL_basic preferredSide) const;
 
 public:
     //
