@@ -1341,7 +1341,8 @@ std::tuple<int, int, data_DURATION> BeamSegment::CalcStemDefiningNote(const Staf
 void BeamSegment::CalcHorizontalBeam(const Doc *doc, const Staff *staff, const BeamDrawingInterface *beamInterface)
 {
 
-    if (beamInterface->m_drawingPlace == BEAMPLACE_mixed) {
+    // A beam with only rests and grace notes has no first or last note
+    if ((beamInterface->m_drawingPlace == BEAMPLACE_mixed) && m_firstNoteOrChord && m_lastNoteOrChord) {
         const int unit = doc->GetDrawingUnit(staff->m_drawingStaffSize);
         this->CalcMixedBeamPosition(beamInterface, 0, unit);
     }
