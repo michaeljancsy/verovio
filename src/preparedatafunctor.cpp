@@ -2016,12 +2016,19 @@ ArrayOfObjects PrepareBeamSpanElementsFunctor::GetBeamSpanElementList(
         nextMeasure = vrv_cast<Measure *>(parent->GetNext(startMeasure, MEASURE));
         if (!nextMeasure) break;
 
-        AttNIntegerComparison snc(STAFF, staff->GetN());
-        Staff *nextStaff = vrv_cast<Staff *>(nextMeasure->FindDescendantByComparison(&snc));
-        if (!nextStaff) break;
+        Layer *nextStaffLayer = NULL;
+        if (endMeasure == nextMeasure) {
+            // the beam can go on in another layer after the barline
+            nextStaffLayer = vrv_cast<Layer *>(beamSpan->GetEnd()->GetFirstAncestor(LAYER));
+        }
+        else {
+            AttNIntegerComparison snc(STAFF, staff->GetN());
+            Staff *nextStaff = vrv_cast<Staff *>(nextMeasure->FindDescendantByComparison(&snc));
+            if (!nextStaff) break;
 
-        AttNIntegerComparison lnc(LAYER, layer->GetN());
-        Layer *nextStaffLayer = vrv_cast<Layer *>(nextStaff->FindDescendantByComparison(&lnc));
+            AttNIntegerComparison lnc(LAYER, layer->GetN());
+            nextStaffLayer = vrv_cast<Layer *>(nextStaff->FindDescendantByComparison(&lnc));
+        }
         if (!nextStaffLayer) break;
 
         // find all elements between startId and endId of the beamSpan
@@ -2029,9 +2036,6 @@ ArrayOfObjects PrepareBeamSpanElementsFunctor::GetBeamSpanElementList(
         ListOfObjects nextLayerObjects;
         // pass NULL as starting element to add all elements until end is reached
         if (endMeasure == nextMeasure) {
-            // the beam can go on in another layer after the barline
-            Layer *endLayer = vrv_cast<Layer *>(beamSpan->GetEnd()->GetFirstAncestor(LAYER));
-            if (endLayer) nextStaffLayer = endLayer;
             nextStaffLayer->FindAllDescendantsBetween(&nextLayerObjects, &classIds, NULL, beamSpan->GetEnd(), true, 3);
             nextLayerObjects.erase(
                 std::remove_if(nextLayerObjects.begin(), nextLayerObjects.end(),
