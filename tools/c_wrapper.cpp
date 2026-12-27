@@ -6,11 +6,39 @@
 /////////////////////////////////////////////////////////////////////////////
 
 #include "c_wrapper.h"
+
+//----------------------------------------------------------------------------
+
+#include <exception>
+#include <string>
+
+//----------------------------------------------------------------------------
+
 #include "toolkit.h"
 #include "vrv.h"
 
 using namespace std;
 using namespace vrv;
+
+namespace {
+
+// Swift and C cannot catch C++ exceptions, so an exception that leaves this file ends the program.
+// The toolkit may be left half changed, so the caller should discard it.
+template <typename Result, typename Call> Result GuardAgainstExceptions(Result fallback, Call call)
+{
+    try {
+        return call();
+    }
+    catch (const std::exception &e) {
+        LogError("Unexpected exception: %s", e.what());
+    }
+    catch (...) {
+        LogError("Unexpected exception");
+    }
+    return fallback;
+}
+
+} // namespace
 
 extern "C" {
 
@@ -253,7 +281,7 @@ const char *vrvToolkit_getVersion(void *tkPtr)
 bool vrvToolkit_loadData(void *tkPtr, const char *data)
 {
     Toolkit *tk = static_cast<Toolkit *>(tkPtr);
-    return tk->LoadData(data);
+    return GuardAgainstExceptions(false, [=]() { return tk->LoadData(data); });
 }
 
 bool vrvToolkit_loadFile(void *tkPtr, const char *filename)
@@ -335,7 +363,8 @@ bool vrvToolkit_renderToPAEFile(void *tkPtr, const char *filename)
 const char *vrvToolkit_renderToSVG(void *tkPtr, int page_no, bool xmlDeclaration)
 {
     Toolkit *tk = static_cast<Toolkit *>(tkPtr);
-    tk->SetCString(tk->RenderToSVG(page_no, xmlDeclaration));
+    tk->SetCString(
+        GuardAgainstExceptions(std::string(), [=]() { return tk->RenderToSVG(page_no, xmlDeclaration); }));
     return tk->GetCString();
 }
 

@@ -927,7 +927,7 @@ bool MusicXmlInput::ReadMusicXml(pugi::xml_node root)
     bool multiMetric = root.select_node("/score-partwise/part/measure[@non-controlling='yes']");
     if (multiMetric) {
         LogError("MusicXML import: Multimetric music detected. Import cancelled.");
-        exit(1);
+        return false;
     }
 
     this->ReadMusicXmlTitle(root);
