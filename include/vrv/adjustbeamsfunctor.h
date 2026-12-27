@@ -63,6 +63,9 @@ private:
     // Move the rests between the notes of a beamSpan out of the way of its beams
     void AdjustBeamSpanRests(const BeamSpan *beamSpan, const BeamSpanSegment *segment) const;
 
+    // Request more space between the staves if a beamSpan between them is too close to other notes
+    void RequestBeamSpanSpace(const BeamSpan *beamSpan, const BeamSpanSegment *segment) const;
+
     // Whether the position of the rest is not encoded
     bool CanMoveRest(const Rest *rest) const;
 

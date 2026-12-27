@@ -10,10 +10,12 @@
 //----------------------------------------------------------------------------
 
 #include "beamspan.h"
+#include "comparison.h"
 #include "doc.h"
 #include "elementpart.h"
 #include "ftrem.h"
 #include "layer.h"
+#include "measure.h"
 #include "rest.h"
 #include "staff.h"
 #include "system.h"
@@ -331,7 +333,9 @@ FunctorCode AdjustBeamsFunctor::VisitSystem(System *system)
         BeamSpan *beamSpan = vrv_cast<BeamSpan *>(item);
         assert(beamSpan);
         BeamSpanSegment *segment = beamSpan->GetSegmentForSystem(system);
-        if (segment) this->AdjustBeamSpanRests(beamSpan, segment);
+        if (!segment) continue;
+        this->AdjustBeamSpanRests(beamSpan, segment);
+        this->RequestBeamSpanSpace(beamSpan, segment);
     }
 
     return FUNCTOR_CONTINUE;
@@ -377,6 +381,72 @@ void AdjustBeamsFunctor::AdjustBeamSpanRests(const BeamSpan *beamSpan, const Bea
             if (overlapMargin < 0) this->MoveRest(rest, rest->GetAncestorStaff(), overlapMargin, directionBias);
         }
     }
+}
+
+void AdjustBeamsFunctor::RequestBeamSpanSpace(const BeamSpan *beamSpan, const BeamSpanSegment *segment) const
+{
+    if ((beamSpan->m_drawingPlace != BEAMPLACE_mixed) || !beamSpan->m_crossStaffContent) return;
+
+    const ArrayOfBeamElementCoords &coords = segment->m_beamElementCoordRefs;
+    if (coords.size() < 2) return;
+
+    std::set<const Object *> beamElements;
+    std::set<Measure *> measures;
+    int topBeams = 0;
+    int bottomBeams = 0;
+    for (const BeamElementCoord *coord : coords) {
+        int &additionalBeams = (coord->m_partialFlagPlace == BEAMPLACE_above) ? topBeams : bottomBeams;
+        additionalBeams = std::max(additionalBeams, coord->m_dur - DURATION_8);
+        beamElements.insert(coord->m_element);
+        measures.insert(vrv_cast<Measure *>(coord->m_element->GetFirstAncestor(MEASURE)));
+    }
+
+    const auto [upperN, lowerN] = std::minmax({ segment->GetStaff()->GetN(), beamSpan->m_crossStaffContent->GetN() });
+    // With a system break the staves of the beamSpan can be in another system
+    AttNIntegerComparison isLowerStaff(STAFF, lowerN);
+    Staff *lowerStaff = vrv_cast<Staff *>((*measures.begin())->FindDescendantByComparison(&isLowerStaff));
+    if (!lowerStaff) return;
+
+    const BeamElementCoord *front = coords.front();
+    const int topOffset = topBeams * beamSpan->m_beamWidth;
+    const int bottomOffset = bottomBeams * beamSpan->m_beamWidth + beamSpan->m_beamWidthBlack;
+    const int unit = m_doc->GetDrawingUnit(lowerStaff->m_drawingStaffSize);
+
+    // How much closer than one unit the other notes on the two staves are to the beam
+    int overlap = 0;
+    ClassIdsComparison elementTypes({ ACCID, ARTIC, FLAG, NOTE, REST, STEM });
+    for (Measure *measure : measures) {
+        ListOfObjects elements;
+        measure->FindAllDescendantsByComparison(&elements, &elementTypes);
+        for (const Object *object : elements) {
+            const LayerElement *element = vrv_cast<const LayerElement *>(object);
+            if (!element->HasSelfBB() || (element->GetSelfRight() < front->m_x)
+                || (element->GetSelfLeft() > coords.back()->m_x)) {
+                continue;
+            }
+            const Object *chord = element->GetFirstAncestor(CHORD);
+            const Object *note = element->Is(NOTE) ? element : element->GetFirstAncestor(NOTE);
+            if (beamElements.contains(chord) || beamElements.contains(note)) continue;
+            // Stems to another beam between the staves get longer with the space
+            if (element->Is(STEM)) {
+                const LayerElement *stemHolder = vrv_cast<const LayerElement *>(chord ? chord : note);
+                const Beam *beam = stemHolder ? stemHolder->GetAncestorBeam() : NULL;
+                if (!stemHolder || stemHolder->GetIsInBeamSpan() || (beam && beam->m_crossStaffContent)) continue;
+            }
+
+            const int staffN = element->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN();
+            const int yBeam = front->m_yBeam + segment->m_beamSlope * (element->GetDrawingX() - front->m_x);
+            if (staffN == upperN) {
+                overlap = std::max(overlap, yBeam + topOffset + unit - element->GetSelfBottom());
+            }
+            else if (staffN == lowerN) {
+                overlap = std::max(overlap, element->GetSelfTop() + unit - (yBeam - bottomOffset));
+            }
+        }
+    }
+
+    // The beam stays in the middle between the staves, so it moves by half of the space only
+    if (overlap > 0) lowerStaff->GetAlignment()->SetRequestedSpaceAbove(2 * overlap);
 }
 
 bool AdjustBeamsFunctor::CanMoveRest(const Rest *rest) const
