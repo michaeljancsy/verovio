@@ -4326,6 +4326,11 @@ bool MusicXmlInput::ReadMusicXmlBeamsAndTuplets(const pugi::xml_node &node, Laye
     pugi::xpath_node tupletStart = node.select_node("notations/tuplet[@type='start']");
     pugi::xpath_node currentMeasure = node.select_node("ancestor::measure");
 
+    if (beamStart && this->IsBeamCrossingTuplet(node)) {
+        if (tupletStart) this->ReadMusicXmlTupletStart(node, tupletStart.node(), layer);
+        return false; // Let the caller read this as a beamSpan.
+    }
+
     // the notes after a backup are in another layer and cannot end this beam
     pugi::xml_node beamEnd;
     for (pugi::xml_node next = node.next_sibling(); next && !IsElement(next, "backup"); next = next.next_sibling()) {
@@ -4355,13 +4360,8 @@ bool MusicXmlInput::ReadMusicXmlBeamsAndTuplets(const pugi::xml_node &node, Laye
             if (!isChord) ReadMusicXmlTupletStart(node, tupletStart.node(), layer);
         }
     }
-    // If note is a start of the beam only - check if there is a tuplet starting/ending in the span of
-    // the whole duration of this beam
+    // If note is a start of the beam only - check that the beam ends in the same measure and on the same staff
     else if (beamStart) {
-        // find whether there is a tuplet that starts during the span of the beam
-        pugi::xpath_node nextTupletStart
-            = node.select_node("./following-sibling::note[notations/tuplet[@type='start']]").node();
-
         // find start and end of the beam
         const auto beamStartIterator = std::find(currentMeasureNodes.begin(), currentMeasureNodes.end(), node);
         const auto beamEndIterator = std::find(beamStartIterator, currentMeasureNodes.end(), beamEnd);
@@ -4380,20 +4380,7 @@ bool MusicXmlInput::ReadMusicXmlBeamsAndTuplets(const pugi::xml_node &node, Laye
             LogDebug("MusicXML import: Beam without end in measure %s treated as <beamSpan>", measureName.c_str());
             return false;
         }
-        // form vector of the beam nodes and find whether there are tuplets that start or end within the beam
-        std::vector<pugi::xml_node> beamNodes(beamStartIterator, beamEndIterator + 1);
-        bool isTupletStartInBeam
-            = (beamNodes.end() != std::find(beamNodes.begin(), beamNodes.end(), nextTupletStart.node()));
-        bool isTupletEndInBeam = (beamNodes.end() != std::find(beamNodes.begin(), beamNodes.end(), tupletEnd));
-        // in case if there is only start/end of the tuplet in the beam, then we need to use beamSpan instead
-        if ((tupletEnd != beamEnd) && (isTupletStartInBeam != isTupletEndInBeam)) {
-            // TODO: same call as in else-case is intentional. Proper beamSpan support will need to be implemented
-            // before this case can be handled correctly
-            this->ReadMusicXmlBeamStart(node, beamStart.node(), layer);
-        }
-        else {
-            this->ReadMusicXmlBeamStart(node, beamStart.node(), layer);
-        }
+        this->ReadMusicXmlBeamStart(node, beamStart.node(), layer);
     }
     // no special logic needed if we have just tupletStart - just read it as is
     else if (tupletStart) {
@@ -4401,6 +4388,48 @@ bool MusicXmlInput::ReadMusicXmlBeamsAndTuplets(const pugi::xml_node &node, Laye
     }
 
     return true;
+}
+
+/// Checks if the primary beam starting at the node shares only a part of its notes with a tuplet, so that neither can
+/// contain the other: the tuplet either started before the beam and stops within it, or starts within it and goes on.
+bool MusicXmlInput::IsBeamCrossingTuplet(const pugi::xml_node &node) const
+{
+    // Beams starting on a rest cannot be read as a beamSpan
+    if (node.child("grace") || node.child("chord") || node.child("rest")) return false;
+
+    const auto tupletNumbers = [this](const pugi::xml_node &note, const char *type) {
+        std::set<int> numbers;
+        for (const pugi::xml_node &notations : note.children("notations")) {
+            for (const pugi::xml_node &tuplet : notations.children("tuplet")) {
+                if (HasAttributeWithValue(tuplet, "type", type)) numbers.insert(tuplet.attribute("number").as_int(1));
+            }
+        }
+        return numbers;
+    };
+
+    const std::string voice = node.child("voice").text().as_string("1");
+    std::set<int> startedWithBeam = tupletNumbers(node, "start");
+    std::set<int> startedWithinBeam;
+    const std::set<int> stopped = tupletNumbers(node, "stop");
+    bool isCrossing = std::any_of(
+        stopped.begin(), stopped.end(), [&](int number) { return !startedWithBeam.contains(number); });
+    // The notes after a backup are in another layer
+    for (pugi::xml_node note = node.next_sibling(); note && !IsElement(note, "backup"); note = note.next_sibling()) {
+        if (!IsElement(note, "note") || note.child("grace") || note.child("chord")) continue;
+        if (note.child("voice").text().as_string("1") != voice) continue;
+
+        // Without an end of its own, the beam cannot be read as a beamSpan
+        if (note.select_node("beam[@number='1' and text()='begin']")) return false;
+        const bool isBeamEnd = note.select_node("beam[@number='1' and text()='end']");
+        startedWithinBeam.merge(tupletNumbers(note, "start"));
+        for (int number : tupletNumbers(note, "stop")) {
+            if (startedWithinBeam.erase(number) || startedWithBeam.erase(number)) continue;
+            // The tuplet started before the beam. It can contain the beam only if both end together.
+            if (!isBeamEnd) isCrossing = true;
+        }
+        if (isBeamEnd) return isCrossing || !startedWithinBeam.empty();
+    }
+    return false;
 }
 
 void MusicXmlInput::ReadMusicXmlTupletStart(const pugi::xml_node &node, const pugi::xml_node &tupletStart, Layer *layer)
