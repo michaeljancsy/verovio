@@ -440,6 +440,10 @@ void View::DrawBeamSpan(DeviceContext *dc, BeamSpan *beamSpan, System *system, O
         dc->StartGraphic(beamSpan, "", beamSpan->GetID(), SPANNING);
     }
 
+    // The start and the end alone do not tell which notes the beam joins
+    const ArrayOfObjects &elements = beamSpan->GetBeamedElements();
+    dc->SetCustomGraphicAttributes("plist", ConcatenateIDs(ListOfConstObjects(elements.begin(), elements.end())));
+
     BeamSpanSegment *segment = beamSpan->GetSegmentForSystem(system);
     if (segment) {
         // Reset current segment and set coordinates based on stored begin/end iterators for the ElementCoords
