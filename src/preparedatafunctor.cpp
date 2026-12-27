@@ -2035,7 +2035,7 @@ ArrayOfObjects PrepareBeamSpanElementsFunctor::GetBeamSpanElementList(
                     [](Object *object) { return object->Is(NOTE) && vrv_cast<Note *>(object)->IsChordTone(); }),
                 nextLayerObjects.end());
             // Handle only next measure for the time being
-            if (nextLayerObjects.back() == beamSpan->GetEnd()) {
+            if (!nextLayerObjects.empty() && (nextLayerObjects.back() == beamSpan->GetEnd())) {
                 beamSpanElements.insert(beamSpanElements.end(), nextLayerObjects.begin(), nextLayerObjects.end());
             }
         }
