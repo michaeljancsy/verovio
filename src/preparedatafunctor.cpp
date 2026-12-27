@@ -1998,9 +1998,13 @@ ArrayOfObjects PrepareBeamSpanElementsFunctor::GetBeamSpanElementList(
     // To make sure that notes from tuplets and btrems are included, lookup for decendants is done up to depth of 3.
     // However this might result in notes from chords being added as standalone elements. To avoid this we remove any
     // note that is in the span and is a chord tone. Same happens when nextLayerObjects are being processed.
-    objects.erase(std::remove_if(objects.begin(), objects.end(),
-                      [](Object *object) { return object->Is(NOTE) && vrv_cast<Note *>(object)->IsChordTone(); }),
-        objects.end());
+    // Grace notes within the span have their own stems and beams, unless it is a span of grace notes.
+    const bool isGraceSpan = beamSpan->GetStart()->IsGraceNote();
+    const auto isNotBeamed = [isGraceSpan](Object *object) {
+        if (object->Is(NOTE) && vrv_cast<Note *>(object)->IsChordTone()) return true;
+        return !isGraceSpan && vrv_cast<LayerElement *>(object)->IsGraceNote();
+    };
+    objects.erase(std::remove_if(objects.begin(), objects.end(), isNotBeamed), objects.end());
 
     if (objects.empty()) return {};
 
@@ -2037,9 +2041,7 @@ ArrayOfObjects PrepareBeamSpanElementsFunctor::GetBeamSpanElementList(
         // pass NULL as starting element to add all elements until end is reached
         if (endMeasure == nextMeasure) {
             nextStaffLayer->FindAllDescendantsBetween(&nextLayerObjects, &classIds, NULL, beamSpan->GetEnd(), true, 3);
-            nextLayerObjects.erase(
-                std::remove_if(nextLayerObjects.begin(), nextLayerObjects.end(),
-                    [](Object *object) { return object->Is(NOTE) && vrv_cast<Note *>(object)->IsChordTone(); }),
+            nextLayerObjects.erase(std::remove_if(nextLayerObjects.begin(), nextLayerObjects.end(), isNotBeamed),
                 nextLayerObjects.end());
             // Handle only next measure for the time being
             if (!nextLayerObjects.empty() && (nextLayerObjects.back() == beamSpan->GetEnd())) {
