@@ -1,3 +1,5 @@
+> **This is a modified version of Verovio.** It is based on [Verovio 6.4.1](https://github.com/rism-digital/verovio/tree/version-6.4.1) and was changed in December 2026 for the PrimaVistaPiano app. The changes fix beams across bar lines and the tuplets and rests next to them, write the notes of such beams into the SVG, build the Swift package as a dynamic library, and leave out the Liberation font, so the option `fontTextLiberation` no longer embeds a font. The [commits after 6.4.1](https://github.com/michaeljancsy/verovio/compare/fbe8f469...app-6.4.1) list every change with its date. It is not made or supported by the authors of Verovio. Like the original, it is licensed under the [LGPL v3](COPYING.LESSER).
+
 [![License: LGPL v3](https://img.shields.io/badge/License-LGPL%20v3-blue.svg)](https://www.gnu.org/licenses/lgpl-3.0)
 [![PyPI](https://img.shields.io/pypi/v/verovio)](https://pypi.org/project/verovio/)
 [![PyPI - Wheel](https://img.shields.io/pypi/wheel/verovio)](https://pypi.org/project/verovio/)

@@ -10,6 +10,8 @@ let package = Package(
     products: [
         .library(
             name: "VerovioToolkit",
+            // Apps link it as a separate framework, so Verovio can be replaced in them.
+            type: .dynamic,
             targets: ["VerovioToolkit"]
         )
     ],
