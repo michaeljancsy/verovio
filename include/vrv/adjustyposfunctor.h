@@ -87,7 +87,9 @@ public:
 protected:
     //
 private:
-    //
+    // Move the tuplet numbers and brackets that the beam comes too close to when the staves are moved
+    void MoveTupletsOffBeam(const BeamSpan *beamSpan, const BeamSpanSegment *segment) const;
+
 public:
     //
 private:

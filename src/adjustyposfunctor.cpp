@@ -14,8 +14,13 @@
 #include "calcstemfunctor.h"
 #include "cursor.h"
 #include "div.h"
+#include "doc.h"
+#include "elementpart.h"
 #include "layer.h"
+#include "staff.h"
+#include "stem.h"
 #include "system.h"
+#include "tuplet.h"
 
 //----------------------------------------------------------------------------
 
@@ -96,11 +101,58 @@ FunctorCode AdjustCrossStaffYPosFunctor::VisitSystem(System *system)
             BeamSpanSegment *segment = beamSpan->GetSegmentForSystem(system);
             if (segment) {
                 segment->CalcBeam(segment->GetLayer(), segment->GetStaff(), m_doc, beamSpan, beamSpan->m_drawingPlace);
+                this->MoveTupletsOffBeam(beamSpan, segment);
             }
         }
     }
 
     return FUNCTOR_CONTINUE;
+}
+
+void AdjustCrossStaffYPosFunctor::MoveTupletsOffBeam(const BeamSpan *beamSpan, const BeamSpanSegment *segment) const
+{
+    const int unit = m_doc->GetDrawingUnit(segment->GetStaff()->m_drawingStaffSize);
+
+    // How far each tuplet has to move for its bracket and number to clear the beam
+    std::map<Tuplet *, int> shifts;
+    for (const BeamElementCoord *coord : segment->m_beamElementCoordRefs) {
+        Tuplet *tuplet = vrv_cast<Tuplet *>(coord->m_element->GetFirstAncestor(TUPLET));
+        if (!tuplet || !coord->m_stem) continue;
+
+        const bool isStemUp = (coord->m_stem->GetDrawingStemDir() == STEMDIRECTION_up);
+        if (tuplet->GetDrawingBracketPos() != (isStemUp ? STAFFREL_basic_above : STAFFREL_basic_below)) continue;
+
+        const TupletBracket *bracket = vrv_cast<const TupletBracket *>(tuplet->GetFirst(TUPLET_BRACKET));
+        const TupletNum *num = vrv_cast<const TupletNum *>(tuplet->GetFirst(TUPLET_NUM));
+        int y = 0;
+        if (bracket && (bracket->GetDrawingXRight() > bracket->GetDrawingXLeft())) {
+            const double slope = double(bracket->GetDrawingYRight() - bracket->GetDrawingYLeft())
+                / (bracket->GetDrawingXRight() - bracket->GetDrawingXLeft());
+            y = bracket->GetDrawingYLeft() + slope * (coord->m_x - bracket->GetDrawingXLeft());
+        }
+        else if (num) {
+            y = num->GetDrawingY();
+        }
+        else {
+            continue;
+        }
+
+        int margin = 2 * unit;
+        // The additional beams of a mixed beam can be on the side of the tuplet
+        if (coord->m_partialFlagPlace == (isStemUp ? BEAMPLACE_above : BEAMPLACE_below)) {
+            margin += (coord->m_dur - DURATION_8) * beamSpan->m_beamWidth + beamSpan->m_beamWidthBlack;
+        }
+        const int sign = isStemUp ? 1 : -1;
+        const int shift = margin - sign * (y - coord->m_yBeam);
+        if (shift > std::abs(shifts[tuplet])) shifts[tuplet] = sign * shift;
+    }
+
+    for (const auto &[tuplet, shift] : shifts) {
+        for (ClassId classId : { TUPLET_BRACKET, TUPLET_NUM }) {
+            LayerElement *part = vrv_cast<LayerElement *>(tuplet->GetFirst(classId));
+            if (part) part->SetDrawingYRel(part->GetDrawingYRel() + shift);
+        }
+    }
 }
 
 } // namespace vrv
