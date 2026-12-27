@@ -9,12 +9,17 @@
 
 //----------------------------------------------------------------------------
 
+#include "artic.h"
+#include "beamspan.h"
 #include "doc.h"
 #include "elementpart.h"
 #include "floatingobject.h"
 #include "ftrem.h"
+#include "layer.h"
+#include "measure.h"
 #include "staff.h"
 #include "stem.h"
+#include "system.h"
 #include "tuplet.h"
 
 //----------------------------------------------------------------------------
@@ -26,6 +31,24 @@ namespace vrv {
 //----------------------------------------------------------------------------
 
 AdjustTupletsYFunctor::AdjustTupletsYFunctor(Doc *doc) : DocFunctor(doc) {}
+
+FunctorCode AdjustTupletsYFunctor::VisitSystem(System *system)
+{
+    m_mixedBeamSlopes.clear();
+    for (Object *item : *system->GetDrawingList()) {
+        if (!item->Is(BEAMSPAN)) continue;
+        BeamSpan *beamSpan = vrv_cast<BeamSpan *>(item);
+        assert(beamSpan);
+        const BeamSpanSegment *segment = beamSpan->GetSegmentForSystem(system);
+        if (!segment || !beamSpan->m_crossStaffContent || (beamSpan->m_drawingPlace != BEAMPLACE_mixed)) continue;
+        for (const BeamElementCoord *coord : segment->m_beamElementCoordRefs) {
+            const Object *tuplet = coord->m_element->GetFirstAncestor(TUPLET);
+            if (tuplet) m_mixedBeamSlopes[tuplet] = segment->m_beamSlope;
+        }
+    }
+
+    return FUNCTOR_CONTINUE;
+}
 
 FunctorCode AdjustTupletsYFunctor::VisitTuplet(Tuplet *tuplet)
 {
@@ -49,6 +72,8 @@ FunctorCode AdjustTupletsYFunctor::VisitTuplet(Tuplet *tuplet)
 
     assert(tuplet->GetDrawingBracketPos() != STAFFREL_basic_NONE);
 
+    if (this->PlaceTupletAwayFromMixedBeam(tuplet, staff)) return FUNCTOR_SIBLINGS;
+
     Staff *relevantStaff = tuplet->m_crossStaff ? tuplet->m_crossStaff : staff;
 
     this->AdjustTupletBracketY(tuplet, relevantStaff);
@@ -56,6 +81,84 @@ FunctorCode AdjustTupletsYFunctor::VisitTuplet(Tuplet *tuplet)
     this->AdjustTupletNumY(tuplet, relevantStaff);
 
     return FUNCTOR_SIBLINGS;
+}
+
+bool AdjustTupletsYFunctor::PlaceTupletAwayFromMixedBeam(Tuplet *tuplet, Staff *staff) const
+{
+    const auto mixedBeamSlope = m_mixedBeamSlopes.find(tuplet);
+    if ((mixedBeamSlope == m_mixedBeamSlopes.end()) || tuplet->m_crossStaff) return false;
+
+    TupletBracket *bracket = vrv_cast<TupletBracket *>(tuplet->GetFirst(TUPLET_BRACKET));
+    if (!bracket || (tuplet->GetBracketVisible() == BOOLEAN_false)) return false;
+    const int xLeft = bracket->GetDrawingXLeft();
+    const int xRight = bracket->GetDrawingXRight();
+    if (xLeft >= xRight) return false;
+
+    // The stems point to the beam between the staves, so the side of the note heads is the other one
+    bool isAbove = false;
+    bool hasOwnNotes = false;
+    bool hasCrossStaffNotes = false;
+    for (const Object *object : tuplet->FindAllDescendantsByType(STEM)) {
+        const Stem *stem = vrv_cast<const Stem *>(object);
+        if (stem->GetAncestorStaff(RESOLVE_CROSS_STAFF) == staff) {
+            hasOwnNotes = true;
+            isAbove = (stem->GetDrawingStemDir() == STEMDIRECTION_down);
+        }
+        else {
+            hasCrossStaffNotes = true;
+        }
+    }
+    if (!hasOwnNotes) return false;
+
+    const auto isInTuplet = [xLeft, xRight](const Object *object) {
+        return object->HasSelfBB() && (object->GetSelfRight() >= xLeft) && (object->GetSelfLeft() <= xRight);
+    };
+
+    // Next to the beam there is only room if the notes are all on this side of it and if no articulation is in the way
+    if (!hasCrossStaffNotes) {
+        AttNIntegerComparison isOtherStaff(STAFF, isAbove ? staff->GetN() + 1 : staff->GetN() - 1);
+        Object *otherStaff = staff->GetFirstAncestor(MEASURE)->FindDescendantByComparison(&isOtherStaff);
+        if (!otherStaff) return false;
+        const ListOfObjects artics = otherStaff->FindAllDescendantsByType(ARTIC);
+        const data_STAFFREL beamSide = isAbove ? STAFFREL_above : STAFFREL_below;
+        if (std::none_of(artics.begin(), artics.end(), [&](const Object *object) {
+                return isInTuplet(object) && (vrv_cast<const Artic *>(object)->GetDrawingPlace() == beamSide);
+            })) {
+            return false;
+        }
+    }
+
+    ClassIdsComparison elementTypes({ ACCID, ARTIC, CHORD, NOTE, REST, STEM });
+    ListOfObjects elements;
+    staff->FindAllDescendantsByComparison(&elements, &elementTypes);
+    const Object *layer = tuplet->GetFirstAncestor(LAYER);
+    std::list<Point> obstacles;
+    for (const Object *object : elements) {
+        if (!isInTuplet(object)) continue;
+        // Another voice would come between the notes and the bracket
+        if (object->GetFirstAncestor(LAYER) != layer) return false;
+        if (vrv_cast<const LayerElement *>(object)->GetAncestorStaff(RESOLVE_CROSS_STAFF) != staff) continue;
+        obstacles.push_back({ object->GetDrawingX(), isAbove ? object->GetSelfTop() : object->GetSelfBottom() });
+    }
+
+    const int unit = m_doc->GetDrawingUnit(staff->m_drawingStaffSize);
+    const int sign = isAbove ? 1 : -1;
+    const int staffBoundary = isAbove ? 0 : -(staff->m_drawingLines - 1) * 2 * unit;
+    const Point referencePos((xLeft + xRight) / 2, staff->GetDrawingY() + staffBoundary);
+    const double slope = mixedBeamSlope->second;
+    const int tilt = slope * (xRight - xLeft) / 2;
+    const int shift = std::max(this->CalcBracketShift(referencePos, slope, sign, obstacles), std::abs(tilt));
+
+    const data_STAFFREL_basic position = isAbove ? STAFFREL_basic_above : STAFFREL_basic_below;
+    tuplet->SetDrawingBracketPos(position);
+    tuplet->SetDrawingNumPos(position);
+    bracket->SetDrawingYRel(staffBoundary + sign * (shift + 2 * unit));
+    bracket->SetDrawingYRelLeft(-tilt);
+    bracket->SetDrawingYRelRight(tilt);
+    TupletNum *num = vrv_cast<TupletNum *>(tuplet->GetFirst(TUPLET_NUM));
+    if (num) num->SetDrawingYRel(bracket->GetDrawingYRel());
+
+    return true;
 }
 
 void AdjustTupletsYFunctor::AdjustTupletBracketY(Tuplet *tuplet, const Staff *staff) const

@@ -38,12 +38,21 @@ public:
      * Functor interface
      */
     ///@{
+    FunctorCode VisitSystem(System *system) override;
     FunctorCode VisitTuplet(Tuplet *tuplet) override;
     ///@}
 
 protected:
     //
 private:
+    /**
+     * Place the bracket and the num of a tuplet in a beamSpan between two staves on the side of the note heads,
+     * parallel to the beam, if there is no room next to the beam: the tuplet has notes on both staves, or there is an
+     * articulation of the other staff.
+     * Return false if this does not apply or if there is another voice on the side of the note heads.
+     */
+    bool PlaceTupletAwayFromMixedBeam(Tuplet *tuplet, Staff *staff) const;
+
     /**
      * Adjust tuplet relative positioning based on possible overlaps
      */
@@ -63,7 +72,8 @@ private:
 public:
     //
 private:
-    //
+    // The slopes of the beams between two staves for the tuplets in them
+    std::map<const Object *, double> m_mixedBeamSlopes;
 };
 
 //----------------------------------------------------------------------------
