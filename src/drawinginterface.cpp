@@ -194,7 +194,8 @@ void BeamDrawingInterface::InitCoords(const ListOfObjects &childList, Staff *sta
         }
 
         Staff *staff = current->GetCrossStaff(layer);
-        if (staff && (staff != m_beamStaff)) {
+        // A beamSpan has another staff object for the same staff in every measure
+        if (staff && (staff->GetN() != m_beamStaff->GetN())) {
             m_crossStaffContent = staff;
             m_crossStaffRel = current->GetCrossStaffRel();
         }
@@ -203,7 +204,7 @@ void BeamDrawingInterface::InitCoords(const ListOfObjects &childList, Staff *sta
             Chord *chord = vrv_cast<Chord *>(current);
             assert(chord);
             for (Note *note : { chord->GetTopNote(), chord->GetBottomNote() }) {
-                if (note->m_crossStaff && (note->m_crossStaff != m_beamStaff)) {
+                if (note->m_crossStaff && (note->m_crossStaff->GetN() != m_beamStaff->GetN())) {
                     m_crossStaffContent = note->m_crossStaff;
                     m_crossStaffRel = note->GetCrossStaffRel();
                 }

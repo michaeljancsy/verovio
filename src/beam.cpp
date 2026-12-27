@@ -1372,8 +1372,12 @@ void BeamSegment::CalcHorizontalBeam(const Doc *doc, const Staff *staff, const B
 void BeamSegment::CalcMixedBeamPlace(const Staff *staff)
 {
     const int currentStaffN = staff->GetN();
-    const auto it = std::find_if(m_beamElementCoordRefs.begin(), m_beamElementCoordRefs.end(),
-        [](auto coord) { return NULL != coord->m_element->m_crossStaff; });
+    // In a beamSpan, an element can be written for the staff of the beam in a layer of another staff
+    const auto isOnOtherStaff = [currentStaffN](const BeamElementCoord *coord) {
+        const Staff *crossStaff = coord->m_element->m_crossStaff;
+        return crossStaff && (crossStaff->GetN() != currentStaffN);
+    };
+    const auto it = std::find_if(m_beamElementCoordRefs.begin(), m_beamElementCoordRefs.end(), isOnOtherStaff);
 
     bool beamPlaceBelow = false;
     if (it != m_beamElementCoordRefs.end()) {
@@ -1397,7 +1401,7 @@ void BeamSegment::CalcMixedBeamPlace(const Staff *staff)
 
     for (BeamElementCoord *coord : m_beamElementCoordRefs) {
         if (it != m_beamElementCoordRefs.end()) {
-            if (!coord->m_element->m_crossStaff) {
+            if (!isOnOtherStaff(coord)) {
                 coord->m_beamRelativePlace = beamPlaceBelow ? BEAMPLACE_below : BEAMPLACE_above;
             }
             else {
