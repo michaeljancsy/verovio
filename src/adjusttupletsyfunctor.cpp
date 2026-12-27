@@ -40,10 +40,16 @@ FunctorCode AdjustTupletsYFunctor::VisitSystem(System *system)
         BeamSpan *beamSpan = vrv_cast<BeamSpan *>(item);
         assert(beamSpan);
         const BeamSpanSegment *segment = beamSpan->GetSegmentForSystem(system);
-        if (!segment || !beamSpan->m_crossStaffContent || (beamSpan->m_drawingPlace != BEAMPLACE_mixed)) continue;
+        if (!segment || !beamSpan->m_crossStaffContent) continue;
         for (const BeamElementCoord *coord : segment->m_beamElementCoordRefs) {
-            const Object *tuplet = coord->m_element->GetFirstAncestor(TUPLET);
-            if (tuplet) m_mixedBeamSlopes[tuplet] = segment->m_beamSlope;
+            Tuplet *tuplet = vrv_cast<Tuplet *>(coord->m_element->GetFirstAncestor(TUPLET));
+            if (!tuplet) continue;
+            if (beamSpan->m_drawingPlace == BEAMPLACE_mixed) {
+                m_mixedBeamSlopes[tuplet] = segment->m_beamSlope;
+            }
+            else {
+                this->PlaceTupletNextToBeam(tuplet, beamSpan->m_drawingPlace);
+            }
         }
     }
 
@@ -81,6 +87,16 @@ FunctorCode AdjustTupletsYFunctor::VisitTuplet(Tuplet *tuplet)
     this->AdjustTupletNumY(tuplet, relevantStaff);
 
     return FUNCTOR_SIBLINGS;
+}
+
+void AdjustTupletsYFunctor::PlaceTupletNextToBeam(Tuplet *tuplet, data_BEAMPLACE beamPlace) const
+{
+    if (tuplet->HasBracketPlace() || tuplet->HasNumPlace()) return;
+    if (m_doc->GetOptions()->m_tupletNumHead.GetValue()) return;
+
+    const data_STAFFREL_basic position = (beamPlace == BEAMPLACE_above) ? STAFFREL_basic_above : STAFFREL_basic_below;
+    tuplet->SetDrawingBracketPos(position);
+    tuplet->SetDrawingNumPos(position);
 }
 
 bool AdjustTupletsYFunctor::PlaceTupletAwayFromMixedBeam(Tuplet *tuplet, Staff *staff) const

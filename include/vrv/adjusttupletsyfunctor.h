@@ -46,6 +46,12 @@ protected:
     //
 private:
     /**
+     * Place the bracket and the num of a tuplet in a beamSpan above or below all its notes on the side of the beam.
+     * Their position was chosen before the beam changed the direction of the stems.
+     */
+    void PlaceTupletNextToBeam(Tuplet *tuplet, data_BEAMPLACE beamPlace) const;
+
+    /**
      * Place the bracket and the num of a tuplet in a beamSpan between two staves on the side of the note heads,
      * parallel to the beam, if there is no room next to the beam: the tuplet has notes on both staves, or there is an
      * articulation of the other staff.
