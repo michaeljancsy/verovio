@@ -678,12 +678,29 @@ void MusicXmlInput::CloseSlur(Measure *measure, short int number, LayerElement *
 void MusicXmlInput::CloseBeamSpan(Staff *staff, Layer *layer, LayerElement *element)
 {
     for (auto riter = m_beamspanStack.rbegin(); riter != m_beamspanStack.rend(); ++riter) {
-        if ((riter->second.first == staff->GetN()) || (riter->second.second == layer->GetN())) {
-            riter->first->SetEndid("#" + element->GetID());
+        if ((riter->m_staffN == staff->GetN()) && (riter->m_layerN == layer->GetN())) {
+            riter->m_beamSpan->SetEndid("#" + element->GetID());
             m_beamspanStack.erase(std::next(riter).base());
             return;
         }
     }
+    // add to m_beamspanStopStack, if not able to be closed
+    m_beamspanStopStack.push_back({ element, staff->GetN(), layer->GetN() });
+}
+
+void MusicXmlInput::MatchBeamSpans(int measureCount)
+{
+    for (const musicxml::CloseBeamSpan &stop : m_beamspanStopStack) {
+        for (auto riter = m_beamspanStack.rbegin(); riter != m_beamspanStack.rend(); ++riter) {
+            if (riter->m_measureCount == measureCount) continue;
+            if ((riter->m_staffN == stop.m_staffN) || (riter->m_layerN == stop.m_layerN)) {
+                riter->m_beamSpan->SetEndid("#" + stop.m_element->GetID());
+                m_beamspanStack.erase(std::next(riter).base());
+                break;
+            }
+        }
+    }
+    m_beamspanStopStack.clear();
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -2012,6 +2029,8 @@ bool MusicXmlInput::ReadMusicXmlMeasure(
     if (m_durTotal && m_durTotal != measureTotal) {
         measure->SetMetcon(BOOLEAN_false);
     }
+
+    this->MatchBeamSpans(m_measureCounts.at(measure));
 
     this->MatchTies(true);
     if (!m_tieStack.empty()) this->MatchTies(false);
@@ -3418,7 +3437,7 @@ void MusicXmlInput::ReadMusicXmlNote(
             BeamSpan *meiBeamSpan = new BeamSpan();
             meiBeamSpan->SetStartid("#" + element->GetID());
             m_controlElements.push_back({ m_measureCounts.at(measure), meiBeamSpan });
-            m_beamspanStack.push_back({ meiBeamSpan, { staff->GetN(), layer->GetN() } });
+            m_beamspanStack.push_back({ meiBeamSpan, staff->GetN(), layer->GetN(), m_measureCounts.at(measure) });
         }
 
         // verse / syl

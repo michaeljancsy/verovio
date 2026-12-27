@@ -94,6 +94,19 @@ namespace musicxml {
         curvature_CURVEDIR m_curvedir;
     };
 
+    struct OpenBeamSpan {
+        BeamSpan *m_beamSpan;
+        int m_staffN;
+        int m_layerN;
+        int m_measureCount;
+    };
+
+    struct CloseBeamSpan {
+        LayerElement *m_element;
+        int m_staffN;
+        int m_layerN;
+    };
+
     struct OpenSpanner {
         OpenSpanner(const int &dirN, const int &lastMeasureCount)
         {
@@ -496,6 +509,8 @@ private:
     void OpenSlur(Measure *measure, short int number, Slur *slur, curvature_CURVEDIR dir);
     void CloseSlur(Measure *measure, short int number, LayerElement *element, curvature_CURVEDIR dir);
     void CloseBeamSpan(Staff *staff, Layer *layer, LayerElement *element);
+    // Close the beams that go on in another layer after a barline, once all layers of the measure are read
+    void MatchBeamSpans(int measureCount);
     void MatchTies(bool matchLayers);
     bool MatchTieNotes(const Note *start, const Note *end) const;
     ///@}
@@ -676,7 +691,9 @@ private:
      * measureCount) */
     std::vector<std::tuple<int, double, musicxml::OpenSpanner>> m_hairpinStopStack;
     /* The stack for the beamspans with numbers of staff/layer where starting element is located*/
-    std::vector<std::pair<BeamSpan *, std::pair<int, int>>> m_beamspanStack;
+    std::vector<musicxml::OpenBeamSpan> m_beamspanStack;
+    /* The beam ends of the current measure without an open beamSpan in their layer */
+    std::vector<musicxml::CloseBeamSpan> m_beamspanStopStack;
     std::vector<std::pair<BracketSpan *, musicxml::OpenSpanner>> m_bracketStack;
     std::vector<std::pair<Trill *, musicxml::OpenSpanner>> m_trillStack;
     /* Current section/ending info for start/stop */
