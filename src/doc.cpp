@@ -1343,23 +1343,26 @@ void Doc::ReactivateSelection(bool resetAligners)
     selectionScore->GetScoreDef()->ResetFromDrawingValues();
     selectionPage->InsertChild(selectionScore, 0);
 
-    m_selectionPreceding = vrv_cast<Page *>(pages->GetChild(0));
+    Page *preceding = vrv_cast<Page *>(pages->GetChild(0));
     // Reset the aligners because data will be accessed when rendering control events outside the selection
-    if (resetAligners && m_selectionPreceding->FindDescendantByType(MEASURE)) {
+    if (resetAligners && preceding->FindDescendantByType(MEASURE)) {
         this->SetDrawingPage(0);
-        m_selectionPreceding->ResetAligners();
+        preceding->ResetAligners();
     }
 
-    m_selectionFollowing = vrv_cast<Page *>(pages->GetChild(lastPage));
+    Page *following = vrv_cast<Page *>(pages->GetChild(lastPage));
     // Same for the following content
-    if (resetAligners && m_selectionFollowing->FindDescendantByType(MEASURE)) {
+    if (resetAligners && following->FindDescendantByType(MEASURE)) {
         this->SetDrawingPage(2);
-        m_selectionFollowing->ResetAligners();
+        following->ResetAligners();
     }
 
-    // Detach the preceding and following page
+    // Detach the preceding and following page. Until then the document owns them, and if something above
+    // throws, it must not find them in the members too, or it would delete them twice.
     pages->DetachChild(lastPage);
     pages->DetachChild(0);
+    m_selectionPreceding = preceding;
+    m_selectionFollowing = following;
     // Make sure we do not point to page moved out of the selection
     this->m_drawingPage = NULL;
 }
