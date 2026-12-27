@@ -45,6 +45,7 @@ public:
     FunctorCode VisitFTremEnd(FTrem *fTrem) override;
     FunctorCode VisitLayerElement(LayerElement *layerElement) override;
     FunctorCode VisitRest(Rest *rest) override;
+    FunctorCode VisitSystem(System *system) override;
     ///@}
 
 protected:
@@ -58,6 +59,15 @@ private:
      * are placed within the duration of the element
      */
     int CalcLayerOverlap(const LayerElement *beamElement) const;
+
+    // Move the rests between the notes of a beamSpan out of the way of its beams
+    void AdjustBeamSpanRests(const BeamSpan *beamSpan, const BeamSpanSegment *segment) const;
+
+    // Whether the position of the rest is not encoded
+    bool CanMoveRest(const Rest *rest) const;
+
+    // Move the rest away from the beam. The overlap margin is negative
+    void MoveRest(Rest *rest, const Staff *staff, int overlapMargin, int directionBias) const;
 
     // Rounds the overlap to the closest multiple of a half unit
     int AdjustOverlapToHalfUnit(int overlap, int unit) const;

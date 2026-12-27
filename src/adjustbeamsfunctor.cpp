@@ -9,12 +9,14 @@
 
 //----------------------------------------------------------------------------
 
+#include "beamspan.h"
 #include "doc.h"
 #include "elementpart.h"
 #include "ftrem.h"
 #include "layer.h"
 #include "rest.h"
 #include "staff.h"
+#include "system.h"
 
 //----------------------------------------------------------------------------
 
@@ -308,30 +310,9 @@ FunctorCode AdjustBeamsFunctor::VisitRest(Rest *rest)
 
     Staff *staff = rest->GetAncestorStaff();
 
-    if ((!rest->HasOloc() || !rest->HasPloc()) && !rest->HasLoc()) {
-        // constants
-        const int unit = m_doc->GetDrawingUnit(staff->m_drawingStaffSize);
-        // calculate new and old locations for the rest
-        const int locAdjust = (m_directionBias * (overlapMargin - 2 * unit + 1) / unit);
-        const int oldLoc = rest->GetDrawingLoc();
-        const int newLoc = oldLoc + locAdjust - locAdjust % 2;
-        if (staff->GetChildCount(LAYER) == 1) {
-            rest->SetDrawingLoc(newLoc);
-            rest->SetDrawingYRel(staff->CalcPitchPosYRel(m_doc, newLoc));
-            // If there are dots, adjust their location as well
-            if (rest->GetDots() > 0) {
-                Dots *dots = vrv_cast<Dots *>(rest->FindDescendantByType(DOTS, 1));
-                if (dots) {
-                    std::set<int> &dotLocs = dots->ModifyDotLocsForStaff(staff);
-                    const int dotLoc = (oldLoc % 2) ? oldLoc : oldLoc + 1;
-                    if (std::find(dotLocs.cbegin(), dotLocs.cend(), dotLoc) != dotLocs.cend()) {
-                        dotLocs.erase(dotLoc);
-                        dotLocs.insert(newLoc);
-                    }
-                }
-            }
-            return FUNCTOR_CONTINUE;
-        }
+    if ((staff->GetChildCount(LAYER) == 1) && this->CanMoveRest(rest)) {
+        this->MoveRest(rest, staff, overlapMargin, m_directionBias);
+        return FUNCTOR_CONTINUE;
     }
 
     overlapMargin *= -m_directionBias;
@@ -340,6 +321,85 @@ FunctorCode AdjustBeamsFunctor::VisitRest(Rest *rest)
     if (std::abs(adjust) > std::abs(m_overlapMargin)) m_overlapMargin = adjust;
 
     return FUNCTOR_CONTINUE;
+}
+
+FunctorCode AdjustBeamsFunctor::VisitSystem(System *system)
+{
+    // The rests under a beamSpan are not its children, so VisitRest does not reach them
+    for (Object *item : *system->GetDrawingList()) {
+        if (!item->Is(BEAMSPAN)) continue;
+        BeamSpan *beamSpan = vrv_cast<BeamSpan *>(item);
+        assert(beamSpan);
+        BeamSpanSegment *segment = beamSpan->GetSegmentForSystem(system);
+        if (segment) this->AdjustBeamSpanRests(beamSpan, segment);
+    }
+
+    return FUNCTOR_CONTINUE;
+}
+
+void AdjustBeamsFunctor::AdjustBeamSpanRests(const BeamSpan *beamSpan, const BeamSpanSegment *segment) const
+{
+    const data_BEAMPLACE place = beamSpan->m_drawingPlace;
+    if ((place != BEAMPLACE_above) && (place != BEAMPLACE_below)) return;
+
+    const ArrayOfBeamElementCoords &coords = segment->m_beamElementCoordRefs;
+    if (coords.size() < 2) return;
+
+    std::set<Layer *> layers;
+    for (const BeamElementCoord *coord : coords) {
+        layers.insert(vrv_cast<Layer *>(coord->m_element->GetFirstAncestor(LAYER)));
+    }
+
+    const int directionBias = (place == BEAMPLACE_above) ? 1 : -1;
+    const BeamElementCoord *front = coords.front();
+    for (Layer *layer : layers) {
+        for (Object *object : layer->FindAllDescendantsByType(REST)) {
+            Rest *rest = vrv_cast<Rest *>(object);
+            assert(rest);
+            if (!rest->HasContentBB() || !this->CanMoveRest(rest)) continue;
+
+            const int x = rest->GetDrawingX();
+            const auto next = std::find_if(
+                coords.begin(), coords.end(), [x](const BeamElementCoord *coord) { return (x < coord->m_x); });
+            if ((next == coords.begin()) || (next == coords.end())) continue;
+
+            const int beams = std::min((*std::prev(next))->m_dur, (*next)->m_dur) - DURATION_4;
+            const int yLeft = front->m_yBeam + segment->m_beamSlope * (rest->GetContentLeft() - front->m_x);
+            const int yRight = front->m_yBeam + segment->m_beamSlope * (rest->GetContentRight() - front->m_x);
+            const int distance = (directionBias > 0) ? std::min(yLeft, yRight) - rest->GetContentTop()
+                                                     : rest->GetContentBottom() - std::max(yLeft, yRight);
+            const int overlapMargin = distance - beams * beamSpan->m_beamWidth;
+            if (overlapMargin < 0) this->MoveRest(rest, rest->GetAncestorStaff(), overlapMargin, directionBias);
+        }
+    }
+}
+
+bool AdjustBeamsFunctor::CanMoveRest(const Rest *rest) const
+{
+    return (!rest->HasOloc() || !rest->HasPloc()) && !rest->HasLoc();
+}
+
+void AdjustBeamsFunctor::MoveRest(Rest *rest, const Staff *staff, int overlapMargin, int directionBias) const
+{
+    const int unit = m_doc->GetDrawingUnit(staff->m_drawingStaffSize);
+    // calculate new and old locations for the rest
+    const int locAdjust = (directionBias * (overlapMargin - 2 * unit + 1) / unit);
+    const int oldLoc = rest->GetDrawingLoc();
+    const int newLoc = oldLoc + locAdjust - locAdjust % 2;
+    rest->SetDrawingLoc(newLoc);
+    rest->SetDrawingYRel(staff->CalcPitchPosYRel(m_doc, newLoc));
+    // If there are dots, adjust their location as well
+    if (rest->GetDots() > 0) {
+        Dots *dots = vrv_cast<Dots *>(rest->FindDescendantByType(DOTS, 1));
+        if (dots) {
+            std::set<int> &dotLocs = dots->ModifyDotLocsForStaff(staff);
+            const int dotLoc = (oldLoc % 2) ? oldLoc : oldLoc + 1;
+            if (std::find(dotLocs.cbegin(), dotLocs.cend(), dotLoc) != dotLocs.cend()) {
+                dotLocs.erase(dotLoc);
+                dotLocs.insert(newLoc);
+            }
+        }
+    }
 }
 
 BeamDrawingInterface *AdjustBeamsFunctor::GetOuterBeamInterface() const
