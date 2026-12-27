@@ -446,7 +446,9 @@ void AdjustBeamsFunctor::RequestBeamSpanSpace(const BeamSpan *beamSpan, const Be
     }
 
     // The beam stays in the middle between the staves, so it moves by half of the space only
-    if (overlap > 0) lowerStaff->GetAlignment()->SetRequestedSpaceAbove(2 * overlap);
+    // An empty staff can be hidden and then has no alignment
+    StaffAlignment *alignment = lowerStaff->GetAlignment();
+    if (alignment && (overlap > 0)) alignment->SetRequestedSpaceAbove(2 * overlap);
 }
 
 bool AdjustBeamsFunctor::CanMoveRest(const Rest *rest) const
