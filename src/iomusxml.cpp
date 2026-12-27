@@ -692,7 +692,7 @@ void MusicXmlInput::MatchBeamSpans(int measureCount)
 {
     for (const musicxml::CloseBeamSpan &stop : m_beamspanStopStack) {
         for (auto riter = m_beamspanStack.rbegin(); riter != m_beamspanStack.rend(); ++riter) {
-            if (riter->m_measureCount == measureCount) continue;
+            if (riter->m_measureCount >= measureCount) continue;
             if ((riter->m_staffN == stop.m_staffN) || (riter->m_layerN == stop.m_layerN)) {
                 riter->m_beamSpan->SetEndid("#" + stop.m_element->GetID());
                 m_beamspanStack.erase(std::next(riter).base());
