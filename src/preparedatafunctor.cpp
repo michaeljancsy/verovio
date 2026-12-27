@@ -2029,6 +2029,9 @@ ArrayOfObjects PrepareBeamSpanElementsFunctor::GetBeamSpanElementList(
         ListOfObjects nextLayerObjects;
         // pass NULL as starting element to add all elements until end is reached
         if (endMeasure == nextMeasure) {
+            // the beam can go on in another layer after the barline
+            Layer *endLayer = vrv_cast<Layer *>(beamSpan->GetEnd()->GetFirstAncestor(LAYER));
+            if (endLayer) nextStaffLayer = endLayer;
             nextStaffLayer->FindAllDescendantsBetween(&nextLayerObjects, &classIds, NULL, beamSpan->GetEnd(), true, 3);
             nextLayerObjects.erase(
                 std::remove_if(nextLayerObjects.begin(), nextLayerObjects.end(),
