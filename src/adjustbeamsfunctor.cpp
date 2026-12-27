@@ -366,6 +366,11 @@ void AdjustBeamsFunctor::AdjustBeamSpanRests(const BeamSpan *beamSpan, const Bea
             const int beams = std::min((*std::prev(next))->m_dur, (*next)->m_dur) - DURATION_4;
             const int yLeft = front->m_yBeam + segment->m_beamSlope * (rest->GetContentLeft() - front->m_x);
             const int yRight = front->m_yBeam + segment->m_beamSlope * (rest->GetContentRight() - front->m_x);
+            // The rest can also be clear of the beam on its other side
+            const bool isBeyondBeam = (directionBias > 0) ? rest->GetContentBottom() >= std::max(yLeft, yRight)
+                                                          : rest->GetContentTop() <= std::min(yLeft, yRight);
+            if (isBeyondBeam) continue;
+
             const int distance = (directionBias > 0) ? std::min(yLeft, yRight) - rest->GetContentTop()
                                                      : rest->GetContentBottom() - std::max(yLeft, yRight);
             const int overlapMargin = distance - beams * beamSpan->m_beamWidth;
