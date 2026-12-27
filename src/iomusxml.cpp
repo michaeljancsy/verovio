@@ -4307,7 +4307,14 @@ bool MusicXmlInput::ReadMusicXmlBeamsAndTuplets(const pugi::xml_node &node, Laye
     pugi::xpath_node tupletStart = node.select_node("notations/tuplet[@type='start']");
     pugi::xpath_node currentMeasure = node.select_node("ancestor::measure");
 
-    pugi::xml_node beamEnd = node.select_node("./following-sibling::note[beam[@number='1' and text()='end']]").node();
+    // the notes after a backup are in another layer and cannot end this beam
+    pugi::xml_node beamEnd;
+    for (pugi::xml_node next = node.next_sibling(); next && !IsElement(next, "backup"); next = next.next_sibling()) {
+        if (IsElement(next, "note") && next.select_node("beam[@number='1' and text()='end']")) {
+            beamEnd = next;
+            break;
+        }
+    }
     pugi::xml_node tupletEnd = node.select_node("./following-sibling::note[notations/tuplet[@type='stop']]").node();
 
     const auto measureNodeChildren = currentMeasure.node().children();
