@@ -530,13 +530,20 @@ curvature_CURVEDIR Tie::GetPreferredCurveDirection(const Layer *layer, const Not
         drawingCurveDir
             = (this->GetCurvedir() == curvature_CURVEDIR_above) ? curvature_CURVEDIR_above : curvature_CURVEDIR_below;
     }
-    // then layer direction trumps note direction, unless both notes of the tie have their stem the other way. The layer
-    // direction usually comes from the layer number, which doesn't always say which layer is the upper one
+    // then layer direction trumps note direction. It usually comes from the layer number, which doesn't always say
+    // which layer is the upper one. So turn the tie if the other side is free and either both its notes have their stem
+    // there, or this side has the other layers
     else if (layer && ((layerStemDir = layer->GetDrawingStemDir(note)) != STEMDIRECTION_NONE)) {
-        const Note *endNote = dynamic_cast<const Note *>(this->GetEnd());
-        if (note && endNote && (noteStemDir != STEMDIRECTION_NONE) && (noteStemDir != layerStemDir)
-            && (endNote->GetDrawingStemDir() == noteStemDir) && !this->FacesOtherLayers(note, noteStemDir)) {
-            layerStemDir = noteStemDir;
+        const data_STEMDIRECTION otherDir = (layerStemDir == STEMDIRECTION_up) ? STEMDIRECTION_down : STEMDIRECTION_up;
+        if (note && !this->FacesOtherLayers(note, otherDir)) {
+            const Note *endNote = dynamic_cast<const Note *>(this->GetEnd());
+            const bool hasOtherStems
+                = endNote && (noteStemDir == otherDir) && (endNote->GetDrawingStemDir() == otherDir);
+            if (hasOtherStems
+                || (this->FacesOtherLayers(note, layerStemDir)
+                    && !(endNote && this->FacesOtherLayers(endNote, otherDir)))) {
+                layerStemDir = otherDir;
+            }
         }
         drawingCurveDir = (layerStemDir == STEMDIRECTION_up) ? curvature_CURVEDIR_above : curvature_CURVEDIR_below;
     }
