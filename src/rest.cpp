@@ -403,7 +403,7 @@ std::pair<double, double> Rest::GetVerticalExtent(int location) const
     return { location + y * locationsPerUnit, location + (y + height) * locationsPerUnit };
 }
 
-bool Rest::CoversOtherLayers(const Layer *layer, int location, bool includeStems) const
+bool Rest::CoversOtherLayers(const Layer *layer, int location, bool includeStems, int *coveredNote) const
 {
     if (!layer || !this->GetAlignment()) return false;
 
@@ -413,7 +413,9 @@ bool Rest::CoversOtherLayers(const Layer *layer, int location, bool includeStems
     auto coversNote = [&, bottom = bottom, top = top](const Note *note, const LayerElement *element) {
         if (note->GetVisible() == BOOLEAN_false) return false;
         const AttStems *stems = dynamic_cast<const AttStems *>(element);
-        const data_STEMDIRECTION stemDir = (includeStems && stems) ? stems->GetStemDir() : STEMDIRECTION_NONE;
+        const bool hasStem = stems && (element->GetDurationInterface()->GetActualDur() >= DURATION_2)
+            && (stems->GetStemVisible() != BOOLEAN_false) && (!stems->HasStemLen() || (stems->GetStemLen() > 0));
+        const data_STEMDIRECTION stemDir = (includeStems && hasStem) ? stems->GetStemDir() : STEMDIRECTION_NONE;
         const Layer *noteLayer = vrv_cast<const Layer *>(element->GetFirstAncestor(LAYER));
         // For a note from another staff, the clef is the one at its position in the layer it crosses into
         const LayerElement *clefElement = element;
@@ -424,7 +426,9 @@ bool Rest::CoversOtherLayers(const Layer *layer, int location, bool includeStems
         const int noteLocation = PitchInterface::CalcLoc(note, noteLayer, clefElement);
         const int noteBottom = noteLocation - ((stemDir == STEMDIRECTION_down) ? 7 : 1);
         const int noteTop = noteLocation + ((stemDir == STEMDIRECTION_up) ? 7 : 1);
-        return (top > noteBottom) && (bottom < noteTop);
+        if ((top <= noteBottom) || (bottom >= noteTop)) return false;
+        if (coveredNote) *coveredNote = noteLocation;
+        return true;
     };
 
     for (const Object *object : layer->GetLayerElementsForTimeSpanOf(this, true)) {
@@ -452,9 +456,54 @@ bool Rest::CoversOtherLayers(const Layer *layer, int location, bool includeStems
     return false;
 }
 
+bool Rest::BelongsAbove(const Layer *layer, int noteLocation, bool &isAbove) const
+{
+    // The next note in the layer of the rest decides, or else the last one
+    const Note *ownNote = NULL;
+    for (const Object *object : layer->FindAllDescendantsByType(NOTE)) {
+        const Note *note = vrv_cast<const Note *>(object);
+        if (!note->IsVisible() || note->IsGraceNote()) continue;
+        ownNote = note;
+        if (Object::IsPreOrdered(this, note)) break;
+    }
+    if (!ownNote) return false;
+
+    const Chord *chord = ownNote->IsChordTone();
+    const LayerElement *element = chord ? static_cast<const LayerElement *>(chord) : ownNote;
+    if (element->m_crossStaff) {
+        // Locations on different staves can't be compared, but the order of the staves can
+        isAbove = (element->m_crossStaff->GetN() < this->GetAncestorStaff()->GetN());
+        return true;
+    }
+
+    const int bottom = PitchInterface::CalcLoc(chord ? chord->GetBottomNote() : ownNote, layer, element);
+    const int top = PitchInterface::CalcLoc(chord ? chord->GetTopNote() : ownNote, layer, element);
+    isAbove = (bottom >= noteLocation) && (top > noteLocation);
+    return isAbove || ((top <= noteLocation) && (bottom < noteLocation));
+}
+
+int Rest::GetLocationOffStem(const Layer *layer, int location) const
+{
+    if (m_crossStaff || this->CoversOtherLayers(layer, location, false)) return location;
+    int noteLocation = 0;
+    if (!this->CoversOtherLayers(layer, location, true, &noteLocation)) return location;
+
+    bool moveUp = false;
+    if (!this->BelongsAbove(layer, noteLocation, moveUp)) return location;
+
+    // Going past the end of the stem leads away from the notes, so there the limit is lower
+    const bool passesNote = (moveUp == (location < noteLocation));
+    const int farthest = passesNote ? 14 : 6;
+    for (int distance = 2; distance <= farthest; distance += 2) {
+        const int newLocation = moveUp ? location + distance : location - distance;
+        if (!this->CoversOtherLayers(layer, newLocation, true)) return newLocation;
+    }
+    return location;
+}
+
 int Rest::GetClosestFreeLocation(const Layer *layer, int location) const
 {
-    // Touching only a stem is no reason to move
+    // Touching only a stem is no reason to move here. GetLocationOffStem takes care of that.
     if (!this->CoversOtherLayers(layer, location, false)) return location;
 
     // Two steps at a time, so that a rest on a line stays on one

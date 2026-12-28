@@ -108,6 +108,12 @@ public:
     int GetClosestFreeLocation(const Layer *layer, int location) const;
 
     /**
+     * Get the location for a rest that touches a stem of another layer, but no note head and no rest.
+     * It moves to the side where the notes of its own layer are. In all other cases the location stays the same.
+     */
+    int GetLocationOffStem(const Layer *layer, int location) const;
+
+    /**
      * Update the rest location based on the input TransPitch
      */
     void UpdateFromTransLoc(const TransPitch &tp);
@@ -178,9 +184,16 @@ private:
     std::pair<double, double> GetVerticalExtent(int location) const;
 
     /**
-     * Whether a rest at this location would cover a note or rest that starts at the same time in another layer
+     * Whether a rest at this location would cover a note or rest that starts at the same time in another layer.
+     * If it covers a note, coveredNote is set to the location of the first one.
      */
-    bool CoversOtherLayers(const Layer *layer, int location, bool includeStems) const;
+    bool CoversOtherLayers(const Layer *layer, int location, bool includeStems, int *coveredNote = NULL) const;
+
+    /**
+     * Whether the rest belongs above a note of another layer, judged by the notes of its own layer.
+     * Return false if they don't show it.
+     */
+    bool BelongsAbove(const Layer *layer, int noteLocation, bool &isAbove) const;
 
 public:
     //
