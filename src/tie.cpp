@@ -535,7 +535,7 @@ curvature_CURVEDIR Tie::GetPreferredCurveDirection(const Layer *layer, const Not
     else if (layer && ((layerStemDir = layer->GetDrawingStemDir(note)) != STEMDIRECTION_NONE)) {
         const Note *endNote = dynamic_cast<const Note *>(this->GetEnd());
         if (note && endNote && (noteStemDir != STEMDIRECTION_NONE) && (noteStemDir != layerStemDir)
-            && (endNote->GetDrawingStemDir() == noteStemDir) && !this->FacesOtherLayers(layer, note, noteStemDir)) {
+            && (endNote->GetDrawingStemDir() == noteStemDir) && !this->FacesOtherLayers(note, noteStemDir)) {
             layerStemDir = noteStemDir;
         }
         drawingCurveDir = (layerStemDir == STEMDIRECTION_up) ? curvature_CURVEDIR_above : curvature_CURVEDIR_below;
@@ -564,20 +564,33 @@ curvature_CURVEDIR Tie::GetPreferredCurveDirection(const Layer *layer, const Not
     return drawingCurveDir;
 }
 
-bool Tie::FacesOtherLayers(const Layer *layer, const Note *note, data_STEMDIRECTION side) const
+bool Tie::FacesOtherLayers(const Note *note, data_STEMDIRECTION side) const
 {
     const Chord *chord = note->IsChordTone();
     const LayerElement *durElement = chord ? static_cast<const LayerElement *>(chord) : note;
+    // Not the layer of the staff that a cross-staff note is drawn on, because that one is another layer
+    const Layer *layer = vrv_cast<const Layer *>(note->GetFirstAncestor(LAYER));
+    assert(layer);
+
+    bool hasNotesBehind = false;
+    bool facesRests = false;
     for (const Object *object : layer->GetLayerElementsForTimeSpanOf(durElement, true)) {
-        if (!object->Is(CHORD) && !object->Is(NOTE)) continue;
-        ListOfConstObjects notes = object->FindAllDescendantsByType(NOTE);
-        if (object->Is(NOTE)) notes.push_back(object);
-        for (const Object *other : notes) {
-            const int distance = vrv_cast<const Note *>(other)->GetDrawingY() - note->GetDrawingY();
-            if ((side == STEMDIRECTION_up) ? (distance > 0) : (distance < 0)) return true;
+        ListOfConstObjects elements = { object };
+        if (object->Is(CHORD)) elements = object->FindAllDescendantsByType(NOTE);
+        for (const Object *element : elements) {
+            const int distance = vrv_cast<const LayerElement *>(element)->GetDrawingY() - note->GetDrawingY();
+            const bool isOnSide = (side == STEMDIRECTION_up) ? (distance > 0) : (distance < 0);
+            if (element->Is(NOTE)) {
+                if (isOnSide) return true;
+                hasNotesBehind = hasNotesBehind || (distance != 0);
+            }
+            else if (element->IsAnyOf(std::array{ REST, MREST })) {
+                facesRests = facesRests || isOnSide;
+            }
         }
     }
-    return false;
+    // Notes matter more than rests
+    return facesRests && !hasNotesBehind;
 }
 
 void Tie::UpdateTiePositioning(const FloatingCurvePositioner *curve, Point bezier[4], const LayerElement *durElement,

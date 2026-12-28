@@ -103,8 +103,8 @@ private:
     curvature_CURVEDIR GetPreferredCurveDirection(const Layer *layer, const Note *note, const Chord *startParentChord,
         data_STEMDIRECTION noteStemDir, bool isAboveStaffCenter) const;
 
-    // Whether other layers have notes on this side of the note while it sounds
-    bool FacesOtherLayers(const Layer *layer, const Note *note, data_STEMDIRECTION side) const;
+    // Whether other layers have notes on this side of the note while it sounds, or only rests and no notes behind it
+    bool FacesOtherLayers(const Note *note, data_STEMDIRECTION side) const;
 
     // Update tie positioning based on the overlaps with possible layerElements such as dots/flags
     void UpdateTiePositioning(const FloatingCurvePositioner *curve, Point bezier[4], const LayerElement *durElement,
