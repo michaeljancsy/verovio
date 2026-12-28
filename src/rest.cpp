@@ -403,11 +403,13 @@ std::pair<double, double> Rest::GetVerticalExtent(int location) const
     return { location + y * locationsPerUnit, location + (y + height) * locationsPerUnit };
 }
 
-bool Rest::CoversOtherLayers(const Layer *layer, int location, bool includeStems, int *coveredNote) const
+bool Rest::CoversOtherLayers(const Layer *layer, int location, bool includeStems, int *coveredNote, double gap) const
 {
     if (!layer || !this->GetAlignment()) return false;
 
-    const auto [bottom, top] = this->GetVerticalExtent(location);
+    auto [bottom, top] = this->GetVerticalExtent(location);
+    bottom -= gap;
+    top += gap;
 
     // A note reaches one location up and down, and a stem about seven
     auto coversNote = [&, bottom = bottom, top = top](const Note *note, const LayerElement *element) {
@@ -499,6 +501,29 @@ int Rest::GetLocationOffStem(const Layer *layer, int location) const
         if (!this->CoversOtherLayers(layer, newLocation, true)) return newLocation;
     }
     return location;
+}
+
+int Rest::GetLocationWithGap(const Layer *layer, int location) const
+{
+    if (m_crossStaff || this->CoversOtherLayers(layer, location, false)) return location;
+    // A quarter of a staff space
+    const double gap = 0.5;
+    int noteLocation = VRV_UNSET;
+    if (!this->CoversOtherLayers(layer, location, false, &noteLocation, gap)) return location;
+    // What was found first is a rest, not a note
+    if (noteLocation == VRV_UNSET) return location;
+
+    // Rests later in the document don't have their location yet, and one of them could need the place
+    for (const Object *object : layer->GetLayerElementsForTimeSpanOf(this, true)) {
+        const LayerElement *element = vrv_cast<const LayerElement *>(object);
+        if (element->Is(REST) && (element->GetAlignment()->GetTime() == this->GetAlignment()->GetTime())
+            && !Object::IsPreOrdered(element, this)) {
+            return location;
+        }
+    }
+
+    const int newLocation = (location > noteLocation) ? location + 2 : location - 2;
+    return this->CoversOtherLayers(layer, newLocation, true, NULL, gap) ? location : newLocation;
 }
 
 int Rest::GetClosestFreeLocation(const Layer *layer, int location) const

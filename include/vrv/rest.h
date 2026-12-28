@@ -114,6 +114,12 @@ public:
     int GetLocationOffStem(const Layer *layer, int location) const;
 
     /**
+     * Get the location for a rest that covers nothing in other layers, but nearly touches a note head.
+     * It moves one staff space further away if there is place for it. In all other cases the location stays the same.
+     */
+    int GetLocationWithGap(const Layer *layer, int location) const;
+
+    /**
      * Update the rest location based on the input TransPitch
      */
     void UpdateFromTransLoc(const TransPitch &tp);
@@ -185,9 +191,10 @@ private:
 
     /**
      * Whether a rest at this location would cover a note or rest that starts at the same time in another layer.
-     * If it covers a note, coveredNote is set to the location of the first one.
+     * If it covers a note, coveredNote is set to the location of the first one. Closer than the gap counts as covering.
      */
-    bool CoversOtherLayers(const Layer *layer, int location, bool includeStems, int *coveredNote = NULL) const;
+    bool CoversOtherLayers(
+        const Layer *layer, int location, bool includeStems, int *coveredNote = NULL, double gap = 0.0) const;
 
     /**
      * Whether the rest belongs above a note of another layer, judged by the notes of its own layer.

@@ -321,7 +321,9 @@ FunctorCode CalcAlignmentPitchPosFunctor::VisitLayerElement(LayerElement *layerE
             }
         }
         if (rest) {
-            loc = rest->GetLocationOffStem(vrv_cast<const Layer *>(rest->GetFirstAncestor(LAYER)), loc);
+            const Layer *layer = vrv_cast<const Layer *>(rest->GetFirstAncestor(LAYER));
+            loc = rest->GetLocationOffStem(layer, loc);
+            loc = rest->GetLocationWithGap(layer, loc);
             rest->SetDrawingLoc(loc);
         }
         layerElement->SetDrawingYRel(staffY->CalcPitchPosYRel(m_doc, loc));
