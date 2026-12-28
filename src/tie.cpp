@@ -530,8 +530,14 @@ curvature_CURVEDIR Tie::GetPreferredCurveDirection(const Layer *layer, const Not
         drawingCurveDir
             = (this->GetCurvedir() == curvature_CURVEDIR_above) ? curvature_CURVEDIR_above : curvature_CURVEDIR_below;
     }
-    // then layer direction trumps note direction
+    // then layer direction trumps note direction, unless both notes of the tie have their stem the other way. The layer
+    // direction usually comes from the layer number, which doesn't always say which layer is the upper one
     else if (layer && ((layerStemDir = layer->GetDrawingStemDir(note)) != STEMDIRECTION_NONE)) {
+        const Note *endNote = dynamic_cast<const Note *>(this->GetEnd());
+        if (note && endNote && (noteStemDir != STEMDIRECTION_NONE) && (noteStemDir != layerStemDir)
+            && (endNote->GetDrawingStemDir() == noteStemDir) && !this->FacesOtherLayers(layer, note, noteStemDir)) {
+            layerStemDir = noteStemDir;
+        }
         drawingCurveDir = (layerStemDir == STEMDIRECTION_up) ? curvature_CURVEDIR_above : curvature_CURVEDIR_below;
     }
     // look if in a chord
@@ -556,6 +562,22 @@ curvature_CURVEDIR Tie::GetPreferredCurveDirection(const Layer *layer, const Not
     }
 
     return drawingCurveDir;
+}
+
+bool Tie::FacesOtherLayers(const Layer *layer, const Note *note, data_STEMDIRECTION side) const
+{
+    const Chord *chord = note->IsChordTone();
+    const LayerElement *durElement = chord ? static_cast<const LayerElement *>(chord) : note;
+    for (const Object *object : layer->GetLayerElementsForTimeSpanOf(durElement, true)) {
+        if (!object->Is(CHORD) && !object->Is(NOTE)) continue;
+        ListOfConstObjects notes = object->FindAllDescendantsByType(NOTE);
+        if (object->Is(NOTE)) notes.push_back(object);
+        for (const Object *other : notes) {
+            const int distance = vrv_cast<const Note *>(other)->GetDrawingY() - note->GetDrawingY();
+            if ((side == STEMDIRECTION_up) ? (distance > 0) : (distance < 0)) return true;
+        }
+    }
+    return false;
 }
 
 void Tie::UpdateTiePositioning(const FloatingCurvePositioner *curve, Point bezier[4], const LayerElement *durElement,
