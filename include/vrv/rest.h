@@ -120,6 +120,26 @@ public:
     int GetLocationWithGap(const Layer *layer, int location) const;
 
     /**
+     * Whether the rest can get the same height as the rests next to it in its layer
+     */
+    bool CanBeAligned() const;
+
+    /**
+     * Whether another layer has the same rest at the same place, so that one drawing stands for both
+     */
+    bool IsShared() const;
+
+    /**
+     * Find the rest of another layer that starts and ends with this space
+     */
+    static Rest *FindInPlaceOf(LayerElement *space);
+
+    /**
+     * Whether the rest can move from its drawing location to this one without passing or covering another layer
+     */
+    bool CanMoveTo(int location) const;
+
+    /**
      * Update the rest location based on the input TransPitch
      */
     void UpdateFromTransLoc(const TransPitch &tp);
@@ -195,6 +215,17 @@ private:
      */
     bool CoversOtherLayers(
         const Layer *layer, int location, bool includeStems, int *coveredNote = NULL, double gap = 0.0) const;
+
+    /**
+     * Whether the other rest looks the same as this one would at the location
+     */
+    bool LooksLike(const Rest *rest, int location) const;
+
+    /**
+     * Whether a rest at this location would cover a rest that starts at the same time in another layer. The rests that
+     * come later in the document only have their location once the whole staff has been visited.
+     */
+    bool CoversOtherRests(const Layer *layer, int location, bool includeLater, double gap = 0.0) const;
 
     /**
      * Whether the rest belongs above a note of another layer, judged by the notes of its own layer.

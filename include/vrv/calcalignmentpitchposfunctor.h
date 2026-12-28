@@ -33,7 +33,7 @@ public:
     /*
      * Abstract base implementation
      */
-    bool ImplementsEndInterface() const override { return false; }
+    bool ImplementsEndInterface() const override { return true; }
 
     /*
      * Functor interface
@@ -44,12 +44,17 @@ public:
     FunctorCode VisitScoreOrPartElement(ScoreOrPartElement *scoreOrPart) override;
     FunctorCode VisitScoreDef(ScoreDef *scoreDef) override;
     FunctorCode VisitStaffDef(StaffDef *staffDef) override;
+    FunctorCode VisitStaffEnd(Staff *staff) override;
     ///@}
 
 protected:
     //
 private:
-    //
+    /**
+     * Give rests that follow each other the same height, if there is place for them
+     */
+    void AlignRests(const std::vector<Rest *> &rests);
+
 public:
     //
 private:
@@ -57,6 +62,8 @@ private:
     data_OCTAVE m_octDefault;
     // The current staffDef default octaves
     std::map<int, data_OCTAVE> m_octDefaultForStaffN;
+    // The rests of the current staff that already have the height of the rests next to them
+    std::set<const Rest *> m_alignedRests;
 };
 
 } // namespace vrv

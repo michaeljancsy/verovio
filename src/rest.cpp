@@ -442,18 +442,22 @@ bool Rest::CoversOtherLayers(const Layer *layer, int location, bool includeStems
                 if (coversNote(vrv_cast<const Note *>(note), element)) return true;
             }
         }
-        if (element->Is(REST)) {
-            const Rest *rest = vrv_cast<const Rest *>(element);
-            // Rests later in the document don't have their location yet. They will avoid this one.
-            if (!Object::IsPreOrdered(rest, this)) continue;
-            // Two layers can share a rest
-            if ((rest->GetRestGlyph() == this->GetRestGlyph()) && (rest->GetDots() == this->GetDots())
-                && (rest->GetDrawingLoc() == location)) {
-                continue;
-            }
-            const auto [restBottom, restTop] = rest->GetVerticalExtent(rest->GetDrawingLoc());
-            if ((top > restBottom) && (bottom < restTop)) return true;
-        }
+    }
+    return this->CoversOtherRests(layer, location, false, gap);
+}
+
+bool Rest::CoversOtherRests(const Layer *layer, int location, bool includeLater, double gap) const
+{
+    const auto [bottom, top] = this->GetVerticalExtent(location);
+    for (const Object *object : layer->GetLayerElementsForTimeSpanOf(this, true)) {
+        const LayerElement *element = vrv_cast<const LayerElement *>(object);
+        if (!element->Is(REST) || (element->GetAlignment()->GetTime() != this->GetAlignment()->GetTime())) continue;
+        const Rest *rest = vrv_cast<const Rest *>(element);
+        if (!includeLater && !Object::IsPreOrdered(rest, this)) continue;
+        // Two layers can share a rest
+        if (this->LooksLike(rest, location)) continue;
+        const auto [restBottom, restTop] = rest->GetVerticalExtent(rest->GetDrawingLoc());
+        if ((top + gap > restBottom) && (bottom - gap < restTop)) return true;
     }
     return false;
 }
@@ -524,6 +528,64 @@ int Rest::GetLocationWithGap(const Layer *layer, int location) const
 
     const int newLocation = (location > noteLocation) ? location + 2 : location - 2;
     return this->CoversOtherLayers(layer, newLocation, true, NULL, gap) ? location : newLocation;
+}
+
+bool Rest::CanBeAligned() const
+{
+    // In a beam, the notes of the beam decide
+    if (m_crossStaff || this->GetFirstAncestor(BEAM)) return false;
+
+    const Layer *layer = vrv_cast<const Layer *>(this->GetFirstAncestor(LAYER));
+    return !layer->GetLayerElementsForTimeSpanOf(this, true).empty();
+}
+
+bool Rest::IsShared() const
+{
+    const Layer *layer = vrv_cast<const Layer *>(this->GetFirstAncestor(LAYER));
+    for (const Object *object : layer->GetLayerElementsForTimeSpanOf(this, true)) {
+        const LayerElement *element = vrv_cast<const LayerElement *>(object);
+        if (!element->Is(REST) || (element->GetAlignment()->GetTime() != this->GetAlignment()->GetTime())) continue;
+        if (this->LooksLike(vrv_cast<const Rest *>(element), this->GetDrawingLoc())) return true;
+    }
+    return false;
+}
+
+bool Rest::LooksLike(const Rest *rest, int location) const
+{
+    return (rest->GetRestGlyph() == this->GetRestGlyph()) && (rest->GetDots() == this->GetDots())
+        && (rest->GetDrawingLoc() == location);
+}
+
+Rest *Rest::FindInPlaceOf(LayerElement *space)
+{
+    Layer *layer = vrv_cast<Layer *>(space->GetFirstAncestor(LAYER));
+    if (!space->GetAlignment() || space->m_crossStaff) return NULL;
+    for (Object *object : layer->GetLayerElementsForTimeSpanOf(space, true)) {
+        LayerElement *element = vrv_cast<LayerElement *>(object);
+        if (element->Is(REST) && (element->GetAlignment()->GetTime() == space->GetAlignment()->GetTime())
+            && (element->GetAlignmentDuration() == space->GetAlignmentDuration())) {
+            return vrv_cast<Rest *>(element);
+        }
+    }
+    return NULL;
+}
+
+bool Rest::CanMoveTo(int location) const
+{
+    const Layer *layer = vrv_cast<const Layer *>(this->GetFirstAncestor(LAYER));
+    const int distance = location - this->GetDrawingLoc();
+    if (distance % 2 != 0) return false;
+
+    auto isFree = [this, layer](int newLocation, double gap) {
+        return !this->CoversOtherLayers(layer, newLocation, true, NULL, gap)
+            && !this->CoversOtherRests(layer, newLocation, true, gap);
+    };
+    const int step = (distance > 0) ? 2 : -2;
+    for (int moved = step; abs(moved) < abs(distance); moved += step) {
+        if (!isFree(this->GetDrawingLoc() + moved, 0.0)) return false;
+    }
+    // A quarter of a staff space
+    return (distance == 0) || isFree(location, 0.5);
 }
 
 int Rest::GetClosestFreeLocation(const Layer *layer, int location) const

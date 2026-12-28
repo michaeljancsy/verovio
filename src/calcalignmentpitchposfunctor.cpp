@@ -390,4 +390,73 @@ FunctorCode CalcAlignmentPitchPosFunctor::VisitStaffDef(StaffDef *staffDef)
     return FUNCTOR_SIBLINGS;
 }
 
+FunctorCode CalcAlignmentPitchPosFunctor::VisitStaffEnd(Staff *staff)
+{
+    ClassIdsComparison isNoteOrRest({ CHORD, MREST, NOTE, REST, SPACE });
+    for (Object *layer : staff->FindAllDescendantsByType(LAYER, false)) {
+        ListOfObjects objects;
+        layer->FindAllDescendantsByComparison(&objects, &isNoteOrRest);
+
+        std::vector<Rest *> rests;
+        for (Object *object : objects) {
+            Rest *rest = object->Is(REST) ? vrv_cast<Rest *>(object) : NULL;
+            // Where a layer leaves out its rest, the one of another layer stands for both
+            if (object->Is(SPACE)) rest = Rest::FindInPlaceOf(vrv_cast<LayerElement *>(object));
+            if (rest && rest->CanBeAligned()) {
+                rests.push_back(rest);
+            }
+            else {
+                this->AlignRests(rests);
+                rests.clear();
+            }
+        }
+        this->AlignRests(rests);
+    }
+    m_alignedRests.clear();
+
+    return FUNCTOR_CONTINUE;
+}
+
+void CalcAlignmentPitchPosFunctor::AlignRests(const std::vector<Rest *> &rests)
+{
+    if (rests.size() < 2) return;
+    const Staff *staff = rests.front()->GetAncestorStaff();
+
+    // A whole rest hangs from the line above
+    auto getOffset
+        = [staff](const Rest *rest) { return ((rest->GetDur() == DURATION_1) && (staff->m_drawingLines > 1)) ? 2 : 0; };
+
+    std::set<int> heights;
+    for (const Rest *rest : rests) heights.insert(rest->GetDrawingLoc() - getOffset(rest));
+
+    // Choose the height that moves the rests least
+    int bestHeight = VRV_UNSET;
+    int bestDistance = 0;
+    for (const int height : heights) {
+        int distance = 0;
+        bool hasPlace = true;
+        for (const Rest *rest : rests) {
+            const int location = height + getOffset(rest);
+            distance += abs(location - rest->GetDrawingLoc());
+            // Further than the height of a staff, the rest would seem to belong to something else
+            const int limit = (m_alignedRests.contains(rest) || rest->IsShared()) ? 0 : 8;
+            hasPlace = hasPlace && (abs(location - rest->GetDrawingLoc()) <= limit) && rest->CanMoveTo(location);
+        }
+        if (!hasPlace) continue;
+        if ((bestHeight == VRV_UNSET) || (distance < bestDistance)) {
+            bestHeight = height;
+            bestDistance = distance;
+        }
+    }
+    if (bestHeight == VRV_UNSET) return;
+
+    for (Rest *rest : rests) {
+        const int location = bestHeight + getOffset(rest);
+        rest->SetDrawingLoc(location);
+        rest->SetDrawingYRel(staff->CalcPitchPosYRel(m_doc, location));
+        // Another layer can have this rest in place of its own
+        m_alignedRests.insert(rest);
+    }
+}
+
 } // namespace vrv
