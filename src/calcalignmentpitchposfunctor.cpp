@@ -174,6 +174,14 @@ FunctorCode CalcAlignmentPitchPosFunctor::VisitLayerElement(LayerElement *layerE
             else if (rest->HasLoc()) {
                 loc = rest->GetLoc();
             }
+            // MuseScore exports wrong positions for rests that were moved by hand in a bar with several layers. It
+            // leaves out how far it had already moved them itself. If a small step isn't enough to correct that, the
+            // position is of no use.
+            if (loc != VRV_UNSET) {
+                const Layer *layer = vrv_cast<const Layer *>(rest->GetFirstAncestor(LAYER));
+                const int freeLoc = rest->GetClosestFreeLocation(layer, loc);
+                loc = (abs(freeLoc - loc) <= 2) ? freeLoc : VRV_UNSET;
+            }
         }
         // Automatically calculate rest position
         if (loc == VRV_UNSET) {
@@ -309,6 +317,7 @@ FunctorCode CalcAlignmentPitchPosFunctor::VisitLayerElement(LayerElement *layerE
             Layer *layer = vrv_cast<Layer *>(layerElement->GetFirstAncestor(LAYER));
             if (rest) {
                 loc = rest->GetOptimalLayerLocation(staff, layer, loc);
+                loc = rest->GetClosestFreeLocation(layer, loc);
             }
         }
         if (rest) {
