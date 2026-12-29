@@ -539,6 +539,8 @@ private:
      */
     ///@{
     void FillSpace(Layer *layer, int dur, bool withClefs = false, int processed = 0);
+    // The length of a gap in quarters
+    static std::pair<int, int> GetGapFraction(int dur, int quarterDur);
     ///@}
 
     /*
