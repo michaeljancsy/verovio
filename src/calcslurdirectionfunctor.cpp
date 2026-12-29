@@ -9,8 +9,12 @@
 
 //----------------------------------------------------------------------------
 
+#include "chord.h"
 #include "doc.h"
+#include "findfunctor.h"
 #include "layer.h"
+#include "measure.h"
+#include "note.h"
 #include "slur.h"
 #include "staff.h"
 #include "system.h"
@@ -87,7 +91,14 @@ FunctorCode CalcSlurDirectionFunctor::VisitSlur(Slur *slur)
     const bool isGraceToNoteSlur
         = !start->Is(TIMESTAMP_ATTR) && !end->Is(TIMESTAMP_ATTR) && start->IsGraceNote() && !end->IsGraceNote();
 
-    if (!start->Is(TIMESTAMP_ATTR) && !end->Is(TIMESTAMP_ATTR) && !isGraceToNoteSlur
+    const curvature_CURVEDIR dirAwayFromOtherLayers
+        = isGraceToNoteSlur ? curvature_CURVEDIR_NONE : this->GetCurveDirectionAwayFromOtherLayers(slur, system);
+
+    if (dirAwayFromOtherLayers != curvature_CURVEDIR_NONE) {
+        slur->SetDrawingCurveDir((dirAwayFromOtherLayers == curvature_CURVEDIR_above) ? SlurCurveDirection::Above
+                                                                                      : SlurCurveDirection::Below);
+    }
+    else if (!start->Is(TIMESTAMP_ATTR) && !end->Is(TIMESTAMP_ATTR) && !isGraceToNoteSlur
         && system->HasMixedDrawingStemDir(start, end)) {
         // Handle mixed stem direction
         if (isCrossStaff && (system->GetPreferredCurveDirection(start, end, slur) == curvature_CURVEDIR_below)) {
@@ -117,6 +128,109 @@ FunctorCode CalcSlurDirectionFunctor::VisitSlur(Slur *slur)
     }
 
     return FUNCTOR_CONTINUE;
+}
+
+ListOfConstObjects CalcSlurDirectionFunctor::CollectVisibleNotes(const Slur *slur, const System *system) const
+{
+    const LayerElement *start = slur->GetStart();
+    const LayerElement *end = slur->GetEnd();
+    const Object *startMeasure = slur->GetStartMeasure();
+    const Object *endMeasure = slur->GetEndMeasure();
+
+    ListOfConstObjects measures{ startMeasure };
+    if (startMeasure != endMeasure) {
+        measures.clear();
+        ClassIdComparison isMeasure(MEASURE);
+        FindAllBetweenFunctor findAllBetween(&isMeasure, &measures, startMeasure, endMeasure);
+        system->Process(findAllBetween, 1);
+    }
+
+    const std::set<int> staffNs = { start->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN(),
+        end->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN() };
+    ListOfConstObjects notes;
+    for (const Object *measure : measures) {
+        for (const Object *object : measure->FindAllDescendantsByType(NOTE, false)) {
+            const Note *note = vrv_cast<const Note *>(object);
+            if (!note->GetAlignment() || (note->GetVisible() == BOOLEAN_false)) continue;
+            if (!staffNs.contains(note->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN())) continue;
+            const Fraction time = note->GetAlignment()->GetTime();
+            if ((measure == startMeasure) && (time < start->GetAlignment()->GetTime())) continue;
+            if ((measure == endMeasure) && (time > end->GetAlignment()->GetTime())) continue;
+            notes.push_back(note);
+        }
+    }
+    return notes;
+}
+
+data_STEMDIRECTION CalcSlurDirectionFunctor::GetVisibleStemDir(const LayerElement *element) const
+{
+    if (const Chord *chord = element->Is(NOTE) ? vrv_cast<const Note *>(element)->IsChordTone() : NULL) {
+        element = chord;
+    }
+    // Whole and longer notes have a stem direction, but no stem
+    const DurationInterface *duration = element->GetDurationInterface();
+    if (duration && (duration->GetActualDur() < DURATION_2)) return STEMDIRECTION_NONE;
+    const StemmedDrawingInterface *interface = element->GetStemmedDrawingInterface();
+    return interface ? interface->GetDrawingStemDir() : STEMDIRECTION_NONE;
+}
+
+curvature_CURVEDIR CalcSlurDirectionFunctor::GetCurveDirectionAwayFromOtherLayers(
+    const Slur *slur, const System *system) const
+{
+    const LayerElement *start = slur->GetStart();
+    const LayerElement *end = slur->GetEnd();
+    if (start->Is(TIMESTAMP_ATTR) || end->Is(TIMESTAMP_ATTR)) return curvature_CURVEDIR_NONE;
+    if (!start->GetAlignment() || !end->GetAlignment()) return curvature_CURVEDIR_NONE;
+
+    // With another layer at the start of the slur, the direction of its layer decides
+    const auto [layer, layerElement] = slur->GetBoundaryLayer();
+    if (!layer || (layer->GetDrawingStemDir(layerElement) != STEMDIRECTION_NONE)) return curvature_CURVEDIR_NONE;
+
+    const ListOfConstObjects notes = this->CollectVisibleNotes(slur, system);
+    const std::set<int> slurLayerNs = { start->GetOriginalLayerN(), end->GetOriginalLayerN() };
+    auto isInSlurLayer = [&slurLayerNs](const Note *note) { return slurLayerNs.contains(note->GetOriginalLayerN()); };
+
+    // At the start and the end, a note without a stem of its own or with the same stem direction looks like a further
+    // note of the same chord
+    auto isLikeChordTone = [this, start, end](const Note *note) {
+        const data_STEMDIRECTION stemDir = this->GetVisibleStemDir(note);
+        const std::array<const LayerElement *, 2> boundaries = { start, end };
+        return std::any_of(boundaries.begin(), boundaries.end(), [&](const LayerElement *element) {
+            return (element->GetFirstAncestor(MEASURE) == note->GetFirstAncestor(MEASURE))
+                && (element->GetAlignment()->GetTime() == note->GetAlignment()->GetTime())
+                && (element->GetAncestorStaff(RESOLVE_CROSS_STAFF) == note->GetAncestorStaff(RESOLVE_CROSS_STAFF))
+                && ((stemDir == STEMDIRECTION_NONE) || (stemDir == this->GetVisibleStemDir(element)));
+        });
+    };
+    auto soundsWithSlurLayer = [&](const Note *note) {
+        const Fraction time = note->GetAlignment()->GetTime();
+        return std::any_of(notes.begin(), notes.end(), [&](const Object *object) {
+            const Note *other = vrv_cast<const Note *>(object);
+            if (!isInSlurLayer(other)) return false;
+            if (other->GetFirstAncestor(MEASURE) != note->GetFirstAncestor(MEASURE)) return false;
+            const Fraction otherTime = other->GetAlignment()->GetTime();
+            return (time < otherTime + other->GetAlignmentDuration())
+                && (otherTime < time + note->GetAlignmentDuration());
+        });
+    };
+
+    // Compare the pitches of the layer of the slur with those of the other layers
+    std::vector<int> slurPitches, otherPitches;
+    for (const Object *object : notes) {
+        const Note *note = vrv_cast<const Note *>(object);
+        if (isInSlurLayer(note)) {
+            slurPitches.push_back(note->GetDiatonicPitch());
+        }
+        else if (!isLikeChordTone(note) && soundsWithSlurLayer(note)) {
+            otherPitches.push_back(note->GetDiatonicPitch());
+        }
+    }
+    if (slurPitches.empty() || otherPitches.empty()) return curvature_CURVEDIR_NONE;
+    const auto [slurMin, slurMax] = std::minmax_element(slurPitches.begin(), slurPitches.end());
+    const auto [otherMin, otherMax] = std::minmax_element(otherPitches.begin(), otherPitches.end());
+    if ((*otherMin >= *slurMax) && (*otherMax > *slurMax)) return curvature_CURVEDIR_below;
+    if ((*otherMax <= *slurMin) && (*otherMin < *slurMin)) return curvature_CURVEDIR_above;
+    return curvature_CURVEDIR_NONE;
 }
 
 curvature_CURVEDIR CalcSlurDirectionFunctor::GetGraceCurveDirection(const Slur *slur) const
