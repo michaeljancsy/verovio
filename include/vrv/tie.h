@@ -16,6 +16,8 @@ namespace vrv {
 
 class Chord;
 class Layer;
+class LayerElement;
+class Measure;
 class Note;
 
 //----------------------------------------------------------------------------
@@ -105,6 +107,28 @@ private:
 
     // Whether other layers have notes on this side of the note while it sounds, or only rests and no notes behind it
     bool FacesOtherLayers(const Note *note, data_STEMDIRECTION side) const;
+
+    // The side of the layer, or the other one if that is better and nothing is in the way there
+    data_STEMDIRECTION GetLayerSide(const Note *note, data_STEMDIRECTION layerStemDir, bool withTies) const;
+
+    // The side that the tie curves to if nothing is in the way there
+    data_STEMDIRECTION GetDefaultSide(const Note *note) const;
+    data_STEMDIRECTION GetExpectedSide(const Note *note) const;
+
+    // Whether nothing is in the way of a tie between the two notes on this side of them
+    bool IsSideFree(
+        const Note *startNote, const Note *endNote, data_STEMDIRECTION side, bool withTies, bool withRests) const;
+
+    // Whether something between the two staff locations is in the way of a tie on this side of the note
+    static bool IsInTheWay(const Note *note, data_STEMDIRECTION side, double loc1, double loc2);
+
+    // Whether a tie on this side would meet other ties, slurs, elements of the measure, or one element
+    bool MeetsOtherTies(const Note *startNote, const Note *endNote, data_STEMDIRECTION side) const;
+    bool MeetsSlurs(const Note *startNote, const Note *endNote, data_STEMDIRECTION side) const;
+    bool MeetsElements(const Note *startNote, const Note *endNote, data_STEMDIRECTION side, const Measure *measure,
+        bool isShort, bool withRests) const;
+    bool MeetsElement(const Note *startNote, data_STEMDIRECTION side, const LayerElement *element, bool withHeads,
+        bool withAccids, bool withStem) const;
 
     // Update tie positioning based on the overlaps with possible layerElements such as dots/flags
     void UpdateTiePositioning(const FloatingCurvePositioner *curve, Point bezier[4], const LayerElement *durElement,
