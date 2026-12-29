@@ -742,6 +742,10 @@ bool Tie::MeetsSlurs(const Note *startNote, const Note *endNote, data_STEMDIRECT
             || !isAt(slur->GetStart(), startNote) || !isAt(slur->GetEnd(), endNote)) {
             continue;
         }
+        if (!slur->GetStart()->Is(TIMESTAMP_ATTR)) {
+            if (slur->GetStart()->GetAncestorStaff(RESOLVE_CROSS_STAFF) == staff) return true;
+            continue;
+        }
         const std::vector<const Staff *> staves = slur->GetTstampStaves(measure, slur);
         if (std::find(staves.begin(), staves.end(), staff) != staves.end()) return true;
     }
