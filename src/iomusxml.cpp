@@ -9,7 +9,10 @@
 
 //----------------------------------------------------------------------------
 
+#include <bit>
 #include <cassert>
+#include <cmath>
+#include <numeric>
 #include <numeric>
 #include <regex>
 #include <sstream>
@@ -448,7 +451,7 @@ void MusicXmlInput::AddLayerElement(Layer *layer, LayerElement *element, int dur
     int currTime = 0;
     if (m_layerEndTimes.contains(layer)) currTime = m_layerEndTimes.at(layer);
     if ((layer->GetChildren().size() == 0 && m_durTotal > 0) || currTime < m_durTotal) {
-        this->FillSpace(layer, m_durTotal - currTime, true);
+        this->FillSpace(layer, m_durTotal - currTime, true, currTime);
     }
 
     if (m_elementStackMap.at(layer).empty()) {
@@ -555,6 +558,26 @@ bool MusicXmlInput::IsInStack(ClassId classId, Layer *layer)
             [classId](LayerElement *element) { return element->Is(classId); }));
 }
 
+std::pair<int, int> MusicXmlInput::GetGapFraction(int dur, int quarterDur)
+{
+    assert(quarterDur > 0);
+
+    const int divisor = std::gcd(dur, quarterDur);
+    int num = dur / divisor;
+    int denom = quarterDur / divisor;
+    const bool isWritable = (denom <= 256) && std::has_single_bit((unsigned int)denom);
+    if ((denom <= 96) || isWritable) return { num, denom };
+
+    // The durations of tuplets in the file can be rounded, so look for the simplest fraction nearby
+    const double quarters = (double)dur / quarterDur;
+    denom = 0;
+    do {
+        ++denom;
+        num = std::lround(quarters * denom);
+    } while (std::abs(quarters - (double)num / denom) > 0.0025);
+    return { num, denom };
+}
+
 void MusicXmlInput::FillSpace(Layer *layer, int dur, bool withClefs, int offset)
 {
     assert(layer);
@@ -565,9 +588,10 @@ void MusicXmlInput::FillSpace(Layer *layer, int dur, bool withClefs, int offset)
         int processed = 0;
         for (auto &clefChange : m_clefChangeQueue) {
             if (clefChange.m_layer != layer) continue;
-            if (clefChange.m_scoreOnset < dur) {
-                durs.push_back(clefChange.m_scoreOnset - processed);
-                processed = clefChange.m_scoreOnset;
+            const int clefOnset = clefChange.m_scoreOnset - offset;
+            if ((clefOnset > processed) && (clefOnset < dur)) {
+                durs.push_back(clefOnset - processed);
+                processed = clefOnset;
             }
         }
         if (processed > 0 && processed < dur) {
@@ -577,33 +601,64 @@ void MusicXmlInput::FillSpace(Layer *layer, int dur, bool withClefs, int offset)
             int processed = 0;
             for (auto durList : durs) {
                 // Call it recursively with split durations and the processed offset
-                this->FillSpace(layer, durList, false, processed);
+                this->FillSpace(layer, durList, false, offset + processed);
                 processed += durList;
             }
             return;
         }
     }
 
-    std::string durStr;
-    while (dur > 0) {
-        double quarters = (double)dur / (double)m_ppq;
-        quarters = pow(2, floor(log(quarters) / log(2)));
-        // limit space for now
-        if (quarters > 2) quarters = 2;
-        durStr = std::to_string(int(4 / quarters));
+    if ((dur <= 0) || (m_ppq <= 0)) return;
+    // The durations of tuplets in the file can be rounded, so a gap shorter than a 256th is no real one
+    if (dur < m_ppq / 64.0) return;
 
-        Space *space = new Space();
-        space->SetDur(space->AttDurationLog::StrToDuration(durStr));
-        space->SetDurPpq(m_ppq * quarters);
+    // Without a parent, the element was not allowed there, for example between the two notes of a tremolo
+    auto add = [this, layer](LayerElement *element, int endTime) {
         if (m_elementStackMap.at(layer).empty()) {
-            layer->AddChild(space);
+            layer->AddChild(element);
         }
         else {
-            m_elementStackMap.at(layer).back()->AddChild(space);
+            m_elementStackMap.at(layer).back()->AddChild(element);
         }
-        dur -= m_ppq * quarters;
-        offset += m_ppq * quarters;
-        m_layerTimes[layer].emplace(offset, space);
+        if (element->GetParent()) {
+            m_layerTimes[layer].emplace(endTime, element);
+        }
+        else {
+            delete element;
+        }
+    };
+
+    // The gap in quarters. A 1024th is the shortest duration that can be written.
+    const auto [num, denom] = GetGapFraction(dur, m_ppq);
+
+    if (!std::has_single_bit((unsigned int)denom)) {
+        // No sum of durations fills the gap, so stretch the longest one that fits to its length
+        int units = 512;
+        while ((units > 1) && (units * denom > num * 256)) units /= 2;
+        const int divisor = std::gcd(units * denom, num * 256);
+        Tuplet *tuplet = new Tuplet();
+        tuplet->SetNum(units * denom / divisor);
+        tuplet->SetNumbase(num * 256 / divisor);
+        tuplet->SetNumVisible(BOOLEAN_false);
+        tuplet->SetBracketVisible(BOOLEAN_false);
+        Space *space = new Space();
+        space->SetDur(space->AttDurationLog::StrToDuration(std::to_string(1024 / units)));
+        space->SetDurPpq(m_ppq * units / 256);
+        tuplet->AddChild(space);
+        add(tuplet, offset + dur);
+        return;
+    }
+
+    const int unitsTotal = num * (256 / denom);
+    int unitsLeft = unitsTotal;
+    while (unitsLeft > 0) {
+        // The longest duration that fits, but limit it to a half for now
+        const int units = std::min(std::bit_floor((unsigned int)unitsLeft), 512u);
+        Space *space = new Space();
+        space->SetDur(space->AttDurationLog::StrToDuration(std::to_string(1024 / units)));
+        space->SetDurPpq(m_ppq * units / 256);
+        unitsLeft -= units;
+        add(space, offset + dur - (int)((double)dur * unitsLeft / unitsTotal));
     }
 }
 
