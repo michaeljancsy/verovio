@@ -4358,6 +4358,12 @@ bool MusicXmlInput::ReadMusicXmlBeamsAndTuplets(const pugi::xml_node &node, Laye
 
     const auto measureNodeChildren = currentMeasure.node().children();
     std::vector<pugi::xml_node> currentMeasureNodes(measureNodeChildren.begin(), measureNodeChildren.end());
+    // a beam that goes on in the next measure cannot be in this layer
+    if (beamStart && tupletStart && !beamEnd && this->IsBeamEndingInLaterMeasure(node)) {
+        if (!isChord) this->ReadMusicXmlTupletStart(node, tupletStart.node(), layer);
+        return false; // Let the caller read this as a beamSpan.
+    }
+
     // in case note is a start of both beam and tuplet - need to figure which one is longer
     if (beamStart && tupletStart) {
         const auto beamEndIterator = std::find(currentMeasureNodes.begin(), currentMeasureNodes.end(), beamEnd);
@@ -4474,6 +4480,39 @@ bool MusicXmlInput::IsUnfinishedGraceTuplet(const pugi::xml_node &node, const pu
         openCount += startCount;
     }
     return true;
+}
+
+bool MusicXmlInput::IsBeamEndingInLaterMeasure(const pugi::xml_node &node) const
+{
+    // Beams starting on a rest cannot be read as a beamSpan
+    if (node.child("grace") || node.child("rest")) return false;
+
+    const std::string voice = node.child("voice").text().as_string("1");
+    // A beam that starts before the previous one has ended would be drawn on top of it
+    pugi::xml_node previous = node.previous_sibling("note");
+    while (previous
+        && (previous.child("grace") || previous.child("chord")
+            || (previous.child("voice").text().as_string("1") != voice))) {
+        previous = previous.previous_sibling("note");
+    }
+    const std::string previousBeam = previous.find_child_by_attribute("beam", "number", "1").text().as_string();
+    const bool isBeamOpen = (previousBeam == "begin") || (previousBeam == "continue");
+    if (isBeamOpen && !node.child("chord")) return false;
+
+    pugi::xml_node note = node.next_sibling("note");
+    for (pugi::xml_node measure = node.parent(); measure; measure = measure.next_sibling("measure")) {
+        if (measure != node.parent()) note = measure.child("note");
+        for (; note; note = note.next_sibling("note")) {
+            if (note.child("grace") || note.child("chord")) continue;
+            if (note.child("voice").text().as_string("1") != voice) continue;
+
+            const std::string beam = note.find_child_by_attribute("beam", "number", "1").text().as_string();
+            if (beam == "end") return (measure != node.parent());
+            // A file can leave out the end of a beam, but only a rest can be under a beam without being part of it
+            if ((beam != "continue") && !(beam.empty() && note.child("rest"))) return false;
+        }
+    }
+    return false;
 }
 
 void MusicXmlInput::ReadMusicXmlTupletStart(const pugi::xml_node &node, const pugi::xml_node &tupletStart, Layer *layer)
