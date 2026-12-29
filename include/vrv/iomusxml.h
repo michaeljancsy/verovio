@@ -418,6 +418,11 @@ private:
      */
     void InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, int scoreOnSet);
 
+    /**
+     * Fill a layer that ends early up to a clef change, but not beyond the last note of the measure
+     */
+    void FillLayerBeforeClef(Layer *layer, int scoreOnset);
+
     /*
      * @name Helper function to insert clef into correct position in layer/other parent based on the insertAfter
      * variable.
@@ -680,6 +685,8 @@ private:
     std::map<Layer *, std::vector<LayerElement *>> m_elementStackMap;
     /* A maps of time stamps (score time) to indicate write pointer of a given layer */
     std::map<Layer *, int> m_layerEndTimes;
+    /* The divisions of a quarter in the measure of a given layer */
+    std::map<Layer *, int> m_layerPpqs;
     std::map<Layer *, std::multimap<int, LayerElement *>> m_layerTimes;
     /* Verse numbers with a pending <extend type="stop"/> per staff/layer @n, to anchor on the following note */
     std::map<std::pair<int, int>, std::set<int>> m_pendingExtenderStops;
