@@ -100,9 +100,9 @@ FunctorCode AdjustCrossStaffYPosFunctor::VisitSystem(System *system)
             BeamSpan *beamSpan = vrv_cast<BeamSpan *>(item);
             assert(beamSpan);
             BeamSpanSegment *segment = beamSpan->GetSegmentForSystem(system);
-            if (segment) {
-                segment->CalcBeam(segment->GetLayer(), segment->GetStaff(), m_doc, beamSpan, beamSpan->m_drawingPlace);
+            if (segment && beamSpan->CalcSegmentBeam(m_doc, segment)) {
                 this->MoveTupletsOffBeam(beamSpan, segment);
+                segment->AppendSpanningCoordinates(segment->GetMeasure());
             }
         }
     }
