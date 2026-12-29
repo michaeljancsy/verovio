@@ -1077,7 +1077,6 @@ bool MusicXmlInput::ReadMusicXml(pugi::xml_node root)
     m_staffGrpStack.push_back(staffGrp);
 
     short int staffOffset = 0;
-    m_octDis.push_back(0);
 
     pugi::xpath_node scoreMidiBpm = root.select_node("/score-partwise/part[1]/measure[1]/sound[@tempo][1]");
     if (scoreMidiBpm) {
@@ -1689,8 +1688,6 @@ short int MusicXmlInput::ReadMusicXmlPartAttributesAsStaffDef(
                     m_instrdef = NULL;
                 }
                 staffGrp->AddChild(staffDef);
-                // set initial octave shift
-                m_octDis.push_back(0);
             }
 
             // clef sign - first look if we have a clef-sign with the corresponding staff @number
@@ -2021,6 +2018,8 @@ bool MusicXmlInput::ReadMusicXmlMeasure(
 
     // reset clef changed flag
     m_clefChanged = 0;
+
+    this->ReadMusicXmlOctaveShifts(node, staffOffset);
 
     const auto mrestPositonIter = m_multiRests.find(index);
     bool isMRestInOtherSystem = (mrestPositonIter != m_multiRests.end());
@@ -2749,7 +2748,6 @@ void MusicXmlInput::ReadMusicXmlDirection(
     if (xmlShift) {
         const short int staffNum = (!staffNode) ? 1 : staffNode.text().as_int() + staffOffset;
         if (HasAttributeWithValue(xmlShift, "type", "stop")) {
-            m_octDis[staffNum] = 0;
             for (auto iter = m_controlElements.begin(); iter != m_controlElements.end(); ++iter) {
                 if (iter->second->Is(OCTAVE)) {
                     Octave *octave = dynamic_cast<Octave *>(iter->second);
@@ -2774,10 +2772,8 @@ void MusicXmlInput::ReadMusicXmlDirection(
             octave->SetN(xmlShift.attribute("number").as_string());
             const short int octDisNum = xmlShift.attribute("size") ? xmlShift.attribute("size").as_int() : 8;
             octave->SetDis(octave->AttOctaveDisplacement::StrToOctaveDis(std::to_string(octDisNum)));
-            m_octDis[staffNum] = (octDisNum + 2) / 8;
             if (HasAttributeWithValue(xmlShift, "type", "up")) {
                 octave->SetDisPlace(STAFFREL_basic_below);
-                m_octDis[staffNum] *= -1;
             }
             else {
                 octave->SetDisPlace(STAFFREL_basic_above);
@@ -2977,6 +2973,109 @@ void MusicXmlInput::ReadMusicXmlForward(pugi::xml_node node, Measure *measure, c
     assert(measure);
 
     m_durTotal += node.child("duration").text().as_int();
+}
+
+void MusicXmlInput::ReadMusicXmlOctaveShifts(pugi::xml_node measureNode, const short int staffOffset)
+{
+    // A shift applies to the notes that sound during it, but the voices of a measure come one after another. So a
+    // note can come before the shift that applies to it, or after the end of a shift that still does.
+    struct Shift {
+        int m_position;
+        bool m_isStop;
+        int m_octaves;
+    };
+    std::map<int, std::map<int, std::vector<Shift>>> shifts;
+    struct NoteStart {
+        int m_position;
+        int m_onset;
+        pugi::xml_node m_node;
+    };
+    std::vector<NoteStart> notes;
+
+    int position = 0;
+    int onset = 0;
+    int chordOnset = 0;
+    for (pugi::xml_node child : measureNode) {
+        ++position;
+        const int duration = child.child("duration").text().as_int();
+        if (IsElement(child, "backup")) {
+            onset -= duration;
+        }
+        else if (IsElement(child, "forward")) {
+            onset += duration;
+        }
+        else if (IsElement(child, "note")) {
+            if (!child.child("chord")) {
+                chordOnset = onset;
+                onset += duration;
+            }
+            notes.push_back({ position, chordOnset, child });
+        }
+        else if (IsElement(child, "direction")) {
+            const pugi::xml_node shift = child.child("direction-type").child("octave-shift");
+            if (!shift || HasAttributeWithValue(shift, "type", "continue")) continue;
+            const int size = shift.attribute("size") ? shift.attribute("size").as_int() : 8;
+            const int sign = HasAttributeWithValue(shift, "type", "up") ? -1 : 1;
+            const pugi::xml_node staffNode = child.child("staff");
+            const int staffN = (staffNode ? staffNode.text().as_int() : 1) + staffOffset;
+            shifts[staffN][onset].push_back(
+                { position, HasAttributeWithValue(shift, "type", "stop"), sign * ((size + 2) / 8) });
+            m_octDis.try_emplace(staffN, 0);
+        }
+    }
+
+    // Rounded tuplet durations can put the voices a little apart
+    const pugi::xml_node divisions = measureNode.child("attributes").child("divisions");
+    const int tolerance = std::max((divisions ? divisions.text().as_int() : m_ppq) / 100, 0);
+    for (auto &[staffN, staffShifts] : shifts) {
+        for (auto iter = staffShifts.begin(); iter != staffShifts.end();) {
+            const auto next = std::next(iter);
+            if ((next != staffShifts.end()) && (next->first <= iter->first + tolerance)) {
+                iter->second.insert(iter->second.end(), next->second.begin(), next->second.end());
+                staffShifts.erase(next);
+            }
+            else {
+                iter = next;
+            }
+        }
+    }
+
+    // Where one shift ends and another one starts, the new one applies, whichever comes first
+    auto apply = [](int octaves, const std::vector<Shift> &shiftsAtOnset, int endPosition) {
+        // Without an open shift, only a stop that comes after the start can belong to it
+        const bool wasOpen = (octaves != 0);
+        bool hasStarted = false;
+        for (const Shift &shift : shiftsAtOnset) {
+            if (shift.m_position > endPosition) continue;
+            if (!shift.m_isStop) {
+                octaves = shift.m_octaves;
+                hasStarted = true;
+            }
+            else if (!wasOpen || !hasStarted) {
+                octaves = 0;
+            }
+        }
+        return octaves;
+    };
+
+    m_noteOctDis.clear();
+    for (auto &[staffN, octaves] : m_octDis) {
+        for (const NoteStart &note : notes) {
+            int noteOctaves = octaves;
+            for (const auto &[shiftOnset, shiftsAtOnset] : shifts[staffN]) {
+                if (shiftOnset > note.m_onset + tolerance) break;
+                // A grace note has the onset of the note after it, so only the order tells on which side of the
+                // shift it is
+                const bool byOrder = note.m_node.child("grace") && (shiftOnset + tolerance >= note.m_onset);
+                noteOctaves = apply(noteOctaves, shiftsAtOnset, byOrder ? note.m_position : position);
+            }
+            if (noteOctaves != 0) m_noteOctDis[note.m_node][staffN] = noteOctaves;
+        }
+        // What applies at the end of a measure still does at the start of the next one
+        for (const auto &[shiftOnset, shiftsAtOnset] : shifts[staffN]) {
+            octaves = apply(octaves, shiftsAtOnset, position);
+        }
+    }
 }
 
 void MusicXmlInput::ReadMusicXmlHarmony(pugi::xml_node node, Measure *measure)
@@ -3294,8 +3393,9 @@ void MusicXmlInput::ReadMusicXmlNote(
             // The written octave follows the octave shift of the staff the note is drawn on. The sounding octave
             // is also made explicit when the staff of the layer is shifted, since a cross-staff note is not
             // affected by it.
-            if ((m_octDis[notationStaffN] != 0) || (m_octDis[staff->GetN()] != 0)) {
-                note->SetOct(octaveNum - m_octDis[notationStaffN]);
+            std::map<int, int> &octDis = m_noteOctDis[node];
+            if ((octDis[notationStaffN] != 0) || (octDis[staff->GetN()] != 0)) {
+                note->SetOct(octaveNum - octDis[notationStaffN]);
                 note->SetOctGes(octaveNum);
             }
             else {
