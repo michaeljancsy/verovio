@@ -244,8 +244,9 @@ curvature_CURVEDIR CalcSlurDirectionFunctor::GetCurveDirectionAwayFromOtherLayer
     if (slurPitches.empty() || otherPitches.empty()) return curvature_CURVEDIR_NONE;
     const auto [slurMin, slurMax] = std::minmax_element(slurPitches.begin(), slurPitches.end());
     const auto [otherMin, otherMax] = std::minmax_element(otherPitches.begin(), otherPitches.end());
-    if ((*otherMin >= *slurMax) && (*otherMax > *slurMax)) return curvature_CURVEDIR_below;
-    if ((*otherMax <= *slurMin) && (*otherMin < *slurMin)) return curvature_CURVEDIR_above;
+    // The layers can share the outermost pitch of the slur, but not all pitches
+    if ((*otherMin >= *slurMax) && (*otherMax > *slurMin)) return curvature_CURVEDIR_below;
+    if ((*otherMax <= *slurMin) && (*otherMin < *slurMax)) return curvature_CURVEDIR_above;
     return curvature_CURVEDIR_NONE;
 }
 
