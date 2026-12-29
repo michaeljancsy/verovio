@@ -4424,7 +4424,10 @@ bool MusicXmlInput::ReadMusicXmlBeamsAndTuplets(const pugi::xml_node &node, Laye
     if (isChord) return true;
 
     const pugi::xml_node beamStart = node.select_node("beam[@number='1' and text()='begin']").node();
-    const pugi::xpath_node_set tupletStarts = node.select_nodes("notations/tuplet[@type='start']");
+    std::vector<pugi::xml_node> tupletStarts;
+    for (const pugi::xpath_node &start : node.select_nodes("notations/tuplet[@type='start']")) {
+        if (!this->IsUnfinishedGraceTuplet(node, start.node())) tupletStarts.push_back(start.node());
+    }
     if (tupletStarts.empty()) {
         if (!beamStart) return true;
         const pugi::xml_node beamEnd
@@ -4438,7 +4441,7 @@ bool MusicXmlInput::ReadMusicXmlBeamsAndTuplets(const pugi::xml_node &node, Laye
         return true;
     }
     if (!beamStart && tupletStarts.size() == 1) {
-        this->ReadMusicXmlTupletStart(node, tupletStarts.first().node(), layer);
+        this->ReadMusicXmlTupletStart(node, tupletStarts.front(), layer);
         return true;
     }
 
@@ -4449,8 +4452,8 @@ bool MusicXmlInput::ReadMusicXmlBeamsAndTuplets(const pugi::xml_node &node, Laye
     };
     constexpr size_t noEnd = std::numeric_limits<size_t>::max();
     std::vector<GroupStart> groups;
-    for (const pugi::xpath_node &start : tupletStarts) {
-        groups.push_back({ start.node(), start.node().attribute("number").as_int(1), noEnd });
+    for (const pugi::xml_node &start : tupletStarts) {
+        groups.push_back({ start, start.attribute("number").as_int(1), noEnd });
     }
     if (beamStart) groups.push_back({ beamStart, 0, noEnd });
 
@@ -4495,6 +4498,35 @@ bool MusicXmlInput::ReadMusicXmlBeamsAndTuplets(const pugi::xml_node &node, Laye
         }
     }
     return inlineBeam;
+}
+
+bool MusicXmlInput::IsUnfinishedGraceTuplet(const pugi::xml_node &node, const pugi::xml_node &tupletStart) const
+{
+    if (!node.child("grace")) return false;
+
+    const int tupletNumber = tupletStart.attribute("number").as_int(1);
+    const int voiceNumber = node.child("voice").text().as_int(1);
+    // Later tuplets with the same number, each of which takes a stop
+    int openCount = 0;
+    for (pugi::xml_node note = node; note; note = note.next_sibling("note")) {
+        if (note.child("voice").text().as_int(1) != voiceNumber) continue;
+        int startCount = 0;
+        for (const pugi::xml_node &notations : note.children("notations")) {
+            for (const pugi::xml_node &tuplet : notations.children("tuplet")) {
+                if (tuplet.attribute("number").as_int(1) != tupletNumber) continue;
+                if (HasAttributeWithValue(tuplet, "type", "stop")) {
+                    if (openCount == 0) return false;
+                    --openCount;
+                }
+                // The other notes of a chord can repeat the start
+                else if ((note != node) && !note.child("chord")) {
+                    ++startCount;
+                }
+            }
+        }
+        openCount += startCount;
+    }
+    return true;
 }
 
 void MusicXmlInput::ReadMusicXmlTupletStart(const pugi::xml_node &node, const pugi::xml_node &tupletStart, Layer *layer)
