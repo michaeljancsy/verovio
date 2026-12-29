@@ -291,6 +291,15 @@ void MusicXmlInput::InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, in
     // Since AddClef handles #sameas clef only for the future layers, we need to check any previous existing layers for
     // the same staff to see if we need to insert #sameas clef to them.
     ListOfObjects staffLayers = staff->FindAllDescendantsByType(LAYER, false);
+    // The clef itself goes to a layer where something ends at its time, not into one with a longer note there
+    auto endsAtClef = [this, scoreOnset](Object *object) {
+        const auto times = m_layerTimes.find(vrv_cast<Layer *>(object));
+        return (times != m_layerTimes.end()) && times->second.contains(scoreOnset);
+    };
+    if (scoreOnset && !endsAtClef(layer)) {
+        const auto better = std::find_if(staffLayers.begin(), staffLayers.end(), endsAtClef);
+        if (better != staffLayers.end()) layer = vrv_cast<Layer *>(*better);
+    }
     for (const auto &listLayer : staffLayers) {
         Layer *otherLayer = vrv_cast<Layer *>(listLayer);
         if (m_layerTimes.find(otherLayer) == m_layerTimes.end()) continue;
