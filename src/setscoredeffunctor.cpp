@@ -163,6 +163,8 @@ FunctorCode ScoreDefSetCurrentFunctor::VisitMeasure(Measure *measure)
             SetCautionaryScoreDefFunctor setCautionaryScoreDef(&cautionaryScoreDef);
             m_previousMeasure->Process(setCautionaryScoreDef);
         }
+        // The file can hide a key signature, but a player needs to see it at the beginning of every system
+        m_upcomingScoreDef.ShowCurrentKeySigs();
         // Set the flags we want to have. This also sets m_setAsDrawing to true so the next measure will keep it
         m_upcomingScoreDef.SetRedrawFlags(StaffDefRedrawFlags::REDRAW_CLEF | StaffDefRedrawFlags::REDRAW_KEYSIG);
         // Set it to the current system (used e.g. for endings)

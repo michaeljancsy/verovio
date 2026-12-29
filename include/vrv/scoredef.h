@@ -219,6 +219,11 @@ public:
     void SetRedrawFlags(int redrawFlags);
 
     /**
+     * Make the current key signature of all staffDefs visible.
+     */
+    void ShowCurrentKeySigs();
+
+    /**
      * @name Set and get the scoreDef drawing flags for clef, keysig and mensur.
      */
     ///@{
