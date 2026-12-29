@@ -3056,9 +3056,8 @@ void MusicXmlInput::ReadMusicXmlNote(
     // If we just had a clef change, make sure it points to the correct layer
     if (m_clefChanged && !m_clefChangeQueue.empty()) {
         size_t limit = std::min(size_t(m_clefChanged), m_clefChangeQueue.size());
-        auto endIt = m_clefChangeQueue.begin() + limit;
-        // Adjust all clefs in the queue
-        for (auto it = m_clefChangeQueue.begin(); it != endIt; ++it) {
+        // Adjust the new clefs, which are at the end of the queue
+        for (auto it = m_clefChangeQueue.end() - limit; it != m_clefChangeQueue.end(); ++it) {
             it->m_layer = layer;
         }
     }
