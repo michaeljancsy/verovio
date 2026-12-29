@@ -1418,10 +1418,6 @@ bool MusicXmlInput::ReadMusicXml(pugi::xml_node root)
     m_doc->ConvertMarkupDoc();
 
     // clean up stacks
-    if (!m_tieStack.empty()) {
-        LogWarning("MusicXML import: There are %d ties left open", m_tieStack.size());
-        m_tieStack.clear();
-    }
     if (!m_slurStack.empty()) { // There are slurs left open
         for (auto iter : m_slurStack) {
             LogWarning("MusicXML import: slur %d from measure %d could not be ended", iter.second.m_number,
@@ -2018,6 +2014,7 @@ bool MusicXmlInput::ReadMusicXmlPart(pugi::xml_node node, Section *section, shor
         }
         m_bracketStack.clear();
     }
+    this->GiveUpTies(false); // a tie does not go on in the next part
     if (!m_hairpinStack.empty()) {
         LogWarning("MusicXML import: There are %d hairpins left open", m_hairpinStack.size());
         m_hairpinStack.clear();
@@ -2158,13 +2155,10 @@ bool MusicXmlInput::ReadMusicXmlMeasure(
             this->MatchTies(isExact, matchLayers, true);
             this->MatchTies(isExact, matchLayers, false);
         }
+        if (isExact) this->MatchTiesToNextNotes(measure);
     }
     // A tie goes to the same or the next measure, so give up the ones that are older
-    const int oldCount
-        = (int)std::erase_if(m_tieStack, [](const musicxml::OpenTie &openTie) { return openTie.m_isOld; });
-    if (oldCount > 0) {
-        LogWarning("MusicXML import: %d ties before measure %s have no end", oldCount, measure->GetN().c_str());
-    }
+    this->GiveUpTies(true);
     for (musicxml::OpenTie &openTie : m_tieStack) {
         openTie.m_isOld = true;
         openTie.m_note->SetScoreTimeOnset(-1); // make scoreTimeOnset small for next measure
@@ -2256,6 +2250,57 @@ void MusicXmlInput::MatchTies(bool isExact, bool matchLayers, bool isChosenReadi
             ++iter;
         }
     }
+}
+
+void MusicXmlInput::MatchTiesToNextNotes(const Measure *measure)
+{
+    // Some files mark only the start of a tie. It ends on the same note directly after, but not on a grace note.
+    if (m_tieStack.empty()) return;
+    const ListOfConstObjects notes = measure->FindAllDescendantsByType(NOTE);
+    std::vector<musicxml::OpenTie>::iterator iter = m_tieStack.begin();
+    while (iter != m_tieStack.end()) {
+        const int staffN = iter->m_note->GetAncestorStaff()->GetN();
+        const Note *nextNote = NULL; // on the same staff, if possible in the same voice
+        for (const Object *object : notes) {
+            const Note *note = vrv_cast<const Note *>(object);
+            if ((note == iter->m_note) || note->IsGraceNote() || (note->GetScoreTimeOnset() != iter->m_endTime)
+                || !this->MatchTieNotes(iter->m_note, note, true) || !this->MatchTieNotes(iter->m_note, note, false)) {
+                continue;
+            }
+            if (note->GetAncestorStaff()->GetN() != staffN) {
+                // On the other staff it can be a coincidence, so a marked stop goes first
+                if (!iter->m_otherStaffNote) iter->m_otherStaffNote = note;
+                continue;
+            }
+            const Layer *layer = vrv_cast<const Layer *>(note->GetFirstAncestor(LAYER));
+            const bool isSameVoice = (layer->GetN() == iter->m_layerNum);
+            if (!nextNote || isSameVoice) nextNote = note;
+            if (isSameVoice) break;
+        }
+        if (nextNote) {
+            iter->m_tie->SetEndid("#" + nextNote->GetID());
+            iter = m_tieStack.erase(iter);
+        }
+        else {
+            ++iter;
+        }
+    }
+}
+
+void MusicXmlInput::GiveUpTies(bool onlyOld)
+{
+    int count = 0;
+    for (const musicxml::OpenTie &openTie : m_tieStack) {
+        if (onlyOld && !openTie.m_isOld) continue;
+        if (openTie.m_otherStaffNote) {
+            openTie.m_tie->SetEndid("#" + openTie.m_otherStaffNote->GetID());
+        }
+        else {
+            ++count;
+        }
+    }
+    std::erase_if(m_tieStack, [onlyOld](const musicxml::OpenTie &openTie) { return !onlyOld || openTie.m_isOld; });
+    if (count > 0) LogWarning("MusicXML import: %d ties have no end", count);
 }
 
 void MusicXmlInput::ReadMusicXmlAttributes(pugi::xml_node node, Section *section, Measure *measure)

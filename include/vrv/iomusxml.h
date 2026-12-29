@@ -282,6 +282,7 @@ namespace musicxml {
         Fraction m_endTime; // where the note ends within the current measure, negative if it did before
         bool m_isOld = false; // started in the measure before
         bool m_asWritten = true; // ends at the same height, not at the same sound
+        const Note *m_otherStaffNote = NULL; // the same note directly after it, if only on another staff
     };
 
     struct CloseTie {
@@ -539,6 +540,8 @@ private:
     void MatchBeamSpans(int measureCount);
     void ChooseTieReadings();
     void MatchTies(bool isExact, bool matchLayers, bool isChosenReading);
+    void MatchTiesToNextNotes(const Measure *measure);
+    void GiveUpTies(bool onlyOld);
     bool IsTieInTime(const musicxml::OpenTie &open, const musicxml::CloseTie &close, bool isExact) const;
     // Compares the sounding pitch or, asWritten, the height on the staff
     bool MatchTieNotes(const Note *start, const Note *end, bool asWritten = false) const;
