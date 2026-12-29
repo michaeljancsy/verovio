@@ -616,20 +616,11 @@ void MusicXmlInput::GenerateID(pugi::xml_node node)
 //////////////////////////////////////////////////////////////////////////////
 // Tie and slurs stack management
 
-void MusicXmlInput::OpenTie(Note *note, Tie *tie, int layerNum)
+void MusicXmlInput::OpenTie(
+    Note *note, Tie *tie, const std::pair<int, int> &staffAndLayer, const Fraction &endTime)
 {
     tie->SetStartid("#" + note->GetID());
-    m_tieStack.push_back(musicxml::OpenTie(tie, note, layerNum));
-}
-
-void MusicXmlInput::CloseTie(Note *note, int layerNum)
-{
-    // Add notes matching an open tie to m_tieStopStack.
-    for (const musicxml::OpenTie &tie : m_tieStack) {
-        if (this->MatchTieNotes(tie.m_note, note)) {
-            m_tieStopStack.push_back(musicxml::CloseTie(note, layerNum));
-        }
-    }
+    m_tieStack.push_back(musicxml::OpenTie(tie, note, staffAndLayer, endTime));
 }
 
 bool MusicXmlInput::MatchTieNotes(const Note *start, const Note *end) const
@@ -1298,10 +1289,6 @@ bool MusicXmlInput::ReadMusicXml(pugi::xml_node root)
     m_doc->ConvertMarkupDoc();
 
     // clean up stacks
-    if (!m_tieStack.empty()) {
-        LogWarning("MusicXML import: There are %d ties left open", m_tieStack.size());
-        m_tieStack.clear();
-    }
     if (!m_slurStack.empty()) { // There are slurs left open
         for (auto iter : m_slurStack) {
             LogWarning("MusicXML import: slur %d from measure %d could not be ended", iter.second.m_number,
@@ -1908,6 +1895,10 @@ bool MusicXmlInput::ReadMusicXmlPart(pugi::xml_node node, Section *section, shor
         LogWarning("MusicXML import: There are %d beamspans left without ending", m_beamspanStack.size());
         m_beamspanStack.clear();
     }
+    if (!m_tieStack.empty()) {
+        LogWarning("MusicXML import: There are %d ties left open", m_tieStack.size());
+        m_tieStack.clear();
+    }
 
     return false;
 }
@@ -2031,10 +2022,16 @@ bool MusicXmlInput::ReadMusicXmlMeasure(
 
     this->MatchBeamSpans(m_measureCounts.at(measure));
 
-    this->MatchTies(true);
-    if (!m_tieStack.empty()) this->MatchTies(false);
-    for (auto openTie : m_tieStack) {
-        openTie.m_note->SetScoreTimeOnset(-1); // make scoreTimeOnset small for next measure
+    this->MatchTies();
+    // A tie goes to the same or the next measure, so give up the ones that are older
+    const int oldCount
+        = (int)std::erase_if(m_tieStack, [](const musicxml::OpenTie &openTie) { return openTie.m_isOld; });
+    if (oldCount > 0) {
+        LogWarning("MusicXML import: %d ties before measure %s have no end", oldCount, measure->GetN().c_str());
+    }
+    for (musicxml::OpenTie &openTie : m_tieStack) {
+        openTie.m_isOld = true;
+        openTie.m_endTime = (openTie.m_endTime >= m_durTotal) ? 0 : -1;
     }
 
     // clear stop stacks after each measure
@@ -2066,30 +2063,40 @@ bool MusicXmlInput::ReadMusicXmlMeasure(
     return true;
 }
 
-void MusicXmlInput::MatchTies(bool matchLayers)
+void MusicXmlInput::MatchTies()
 {
-    // match open ties with close ties
-    std::vector<musicxml::OpenTie>::iterator iter = m_tieStack.begin();
-    while (iter != m_tieStack.end()) {
-        bool tieMatched = false;
-        std::vector<musicxml::CloseTie>::iterator jter;
-        for (jter = m_tieStopStack.begin(); jter != m_tieStopStack.end(); ++jter) {
-            // Match a tie stop to the same pitch or TAB position, with start note earlier than end note,
-            // and with earliest end note.
-            if (this->MatchTieNotes(iter->m_note, jter->m_note)
-                && (iter->m_note->GetScoreTimeOnset() < jter->m_note->GetScoreTimeOnset())
-                && (!matchLayers || (iter->m_layerNum == jter->m_layerNum))) {
-                iter->m_tie->SetEndid("#" + jter->m_note->GetID());
-                tieMatched = true;
-                break;
+    // First the ties that stop exactly where their start note ends, then the ones that share such a stop with another
+    this->MatchTies(true, false);
+    this->MatchTies(true, true);
+    this->MatchTies(false, false);
+}
+
+void MusicXmlInput::MatchTies(bool isExact, bool canShareStop)
+{
+    // Durations in the file can be rounded, so let a stop come a little before the end of the start note
+    const Fraction rounding(m_ppq, 16);
+    for (const bool matchLayers : { true, false }) {
+        // Match the most recent open ties first
+        for (int i = (int)m_tieStack.size() - 1; i >= 0; --i) {
+            const musicxml::OpenTie &openTie = m_tieStack.at(i);
+            musicxml::CloseTie *match = NULL;
+            for (musicxml::CloseTie &closeTie : m_tieStopStack) {
+                const Fraction stopTime = closeTie.m_note->GetScoreTimeOnset();
+                const bool isLater = openTie.m_isOld || (openTie.m_note->GetScoreTimeOnset() < stopTime);
+                const bool isInTime = isExact ? (openTie.m_endTime == stopTime)
+                                              : (isLater && (openTie.m_endTime <= stopTime + rounding));
+                if (!isInTime || (openTie.m_note == closeTie.m_note)) continue;
+                if (closeTie.m_isMatched && !canShareStop) continue;
+                if (matchLayers && (openTie.m_staffAndLayer != closeTie.m_staffAndLayer)) continue;
+                // Match a tie stop to the same pitch or TAB position
+                if (!this->MatchTieNotes(openTie.m_note, closeTie.m_note)) continue;
+                // Keep the earliest one, and the last one in a chord because the open ties are read backwards too
+                if (!match || (stopTime <= match->m_note->GetScoreTimeOnset())) match = &closeTie;
             }
-        }
-        if (tieMatched) {
-            iter = m_tieStack.erase(iter);
-            m_tieStopStack.erase(jter);
-        }
-        else {
-            ++iter;
+            if (!match) continue;
+            openTie.m_tie->SetEndid("#" + match->m_note->GetID());
+            match->m_isMatched = true;
+            m_tieStack.erase(m_tieStack.begin() + i);
         }
     }
 }
@@ -3731,7 +3738,7 @@ void MusicXmlInput::ReadMusicXmlNote(
         }
 
         // Read ties after technical notation has set the TAB course and fret.
-        this->ReadMusicXmlTies(node, layer, note, measure);
+        this->ReadMusicXmlTies(node, layer, note, measure, duration);
 
         // add the note to the layer or to the current container
         this->AddLayerElement(layer, note, duration);
@@ -4474,8 +4481,10 @@ void MusicXmlInput::ReadMusicXmlBeamStart(const pugi::xml_node &node, const pugi
     m_elementStackMap.at(layer).push_back(beam);
 }
 
-void MusicXmlInput::ReadMusicXmlTies(const pugi::xml_node &node, Layer *layer, Note *note, Measure *measure)
+void MusicXmlInput::ReadMusicXmlTies(
+    const pugi::xml_node &node, Layer *layer, Note *note, Measure *measure, int duration)
 {
+    const std::pair<int, int> staffAndLayer(vrv_cast<const Staff *>(layer->GetParent())->GetN(), layer->GetN());
     pugi::xpath_node_set xmlTies = node.select_nodes("notations/tied");
     for (pugi::xpath_node_set::const_iterator it = xmlTies.begin(); it != xmlTies.end(); ++it) {
         pugi::xml_node xmlTie = (*it).node();
@@ -4484,15 +4493,8 @@ void MusicXmlInput::ReadMusicXmlTies(const pugi::xml_node &node, Layer *layer, N
         if (tieType.empty()) {
             continue;
         }
-        else if (tieType == "stop") { // Match the most recent open tie or defer matching.
-            if (!m_tieStack.empty() && this->MatchTieNotes(m_tieStack.back().m_note, note)
-                && (m_tieStack.back().m_layerNum == layer->GetN())) {
-                m_tieStack.back().m_tie->SetEndid("#" + note->GetID());
-                m_tieStack.pop_back();
-            }
-            else {
-                this->CloseTie(note, layer->GetN());
-            }
+        else if (tieType == "stop") { // Matched at the end of the measure, because the start can come later in the file
+            m_tieStopStack.push_back(musicxml::CloseTie(note, staffAndLayer));
         }
         // if we have start attribute - start new tie
         else if (tieType == "start") {
@@ -4505,7 +4507,7 @@ void MusicXmlInput::ReadMusicXmlTies(const pugi::xml_node &node, Layer *layer, N
             if (xmlTie.attribute("id")) tie->SetID(xmlTie.attribute("id").as_string());
             // add it to the stack
             m_controlElements.push_back({ m_measureCounts.at(measure), tie });
-            this->OpenTie(note, tie, layer->GetN());
+            this->OpenTie(note, tie, staffAndLayer, note->GetScoreTimeOnset() + Fraction(duration));
         }
         // or add lv element if let-ring attribute present
         else if (tieType == "let-ring") {

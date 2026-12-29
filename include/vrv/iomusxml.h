@@ -265,27 +265,31 @@ namespace musicxml {
     };
 
     struct OpenTie {
-        OpenTie(Tie *tie, Note *note, int layerNum)
+        OpenTie(Tie *tie, Note *note, const std::pair<int, int> &staffAndLayer, const Fraction &endTime)
         {
             m_tie = tie;
             m_note = note;
-            m_layerNum = layerNum;
+            m_staffAndLayer = staffAndLayer;
+            m_endTime = endTime;
         }
 
         Tie *m_tie = NULL;
         Note *m_note = NULL;
-        int m_layerNum = 0;
+        std::pair<int, int> m_staffAndLayer; // their numbers
+        Fraction m_endTime; // where the note ends within the current measure, negative if it did before
+        bool m_isOld = false; // started in the measure before
     };
 
     struct CloseTie {
-        CloseTie(Note *note, int layerNum)
+        CloseTie(Note *note, const std::pair<int, int> &staffAndLayer)
         {
             m_note = note;
-            m_layerNum = layerNum;
+            m_staffAndLayer = staffAndLayer;
         }
 
         Note *m_note = NULL;
-        int m_layerNum = 0;
+        std::pair<int, int> m_staffAndLayer; // their numbers
+        bool m_isMatched = false;
     };
 
     struct Accidental {
@@ -385,7 +389,8 @@ private:
     void ReadMusicXmlTupletStart(const pugi::xml_node &node, const pugi::xml_node &tupletStart, Layer *layer);
     void ReadMusicXmlBeamStart(const pugi::xml_node &node, const pugi::xml_node &beamStart, Layer *layer);
     void ReadMusicXMLMeterSig(const pugi::xml_node &node, Object *parent);
-    void ReadMusicXmlTies(const pugi::xml_node &node, Layer *layer, Note *note, Measure *measure);
+    void ReadMusicXmlTies(
+        const pugi::xml_node &node, Layer *layer, Note *note, Measure *measure, int duration);
     ///@}
 
     /**
@@ -505,14 +510,15 @@ private:
      * Slur starts and ends are matched based on its number.
      */
     ///@{
-    void OpenTie(Note *note, Tie *tie, int layerNum);
-    void CloseTie(Note *note, int layerNum);
+    void OpenTie(Note *note, Tie *tie, const std::pair<int, int> &staffAndLayer, const Fraction &endTime);
     void OpenSlur(Measure *measure, short int number, Slur *slur, curvature_CURVEDIR dir);
     void CloseSlur(Measure *measure, short int number, LayerElement *element, curvature_CURVEDIR dir);
     void CloseBeamSpan(Staff *staff, Layer *layer, LayerElement *element);
     // Close the beams that go on in another layer after a barline, once all layers of the measure are read
     void MatchBeamSpans(int measureCount);
-    void MatchTies(bool matchLayers);
+    // Match the ties once all layers of the measure are read
+    void MatchTies();
+    void MatchTies(bool isExact, bool canShareStop);
     bool MatchTieNotes(const Note *start, const Note *end) const;
     ///@}
 
@@ -684,7 +690,7 @@ private:
     std::vector<std::pair<LayerElement *, musicxml::CloseSlur>> m_slurStopStack;
     /* The stack for open ties */
     std::vector<musicxml::OpenTie> m_tieStack;
-    /* The stack for tie stops that might come before that tie was opened */
+    /* The stack for the tie stops of the current measure */
     std::vector<musicxml::CloseTie> m_tieStopStack;
     /* The stack for hairpins */
     std::vector<std::pair<Hairpin *, musicxml::OpenSpanner>> m_hairpinStack;
