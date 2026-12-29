@@ -523,8 +523,9 @@ private:
     void CloseBeamSpan(Staff *staff, Layer *layer, LayerElement *element);
     // Close the beams that go on in another layer after a barline, once all layers of the measure are read
     void MatchBeamSpans(int measureCount);
-    void MatchTies(bool isExact, bool matchLayers);
-    bool MatchTieNotes(const Note *start, const Note *end) const;
+    void MatchTies(bool isExact, bool matchLayers, bool asWritten);
+    // Compares the sounding pitch or, asWritten, the height on the staff
+    bool MatchTieNotes(const Note *start, const Note *end, bool asWritten = false) const;
     ///@}
 
     /*
