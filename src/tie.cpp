@@ -593,12 +593,6 @@ bool Tie::FacesOtherLayers(const Note *note, data_STEMDIRECTION side) const
     return facesRests && !hasNotesBehind;
 }
 
-static Fraction GetOnset(const Note *note)
-{
-    const Chord *chord = note->IsChordTone();
-    return chord ? chord->GetAlignment()->GetTime() : note->GetAlignment()->GetTime();
-}
-
 data_STEMDIRECTION Tie::GetLayerSide(const Note *note, data_STEMDIRECTION layerStemDir, bool withTies) const
 {
     const Note *endNote = dynamic_cast<const Note *>(this->GetEnd());
@@ -623,8 +617,11 @@ data_STEMDIRECTION Tie::GetDefaultSide(const Note *note) const
     if (this->HasCurvedir()) {
         return (this->GetCurvedir() == curvature_CURVEDIR_above) ? STEMDIRECTION_up : STEMDIRECTION_down;
     }
-    const Layer *layer = vrv_cast<const Layer *>(note->GetFirstAncestor(LAYER));
-    return layer->GetDrawingStemDir(note);
+    const LayerElement *element = note;
+    if (const Chord *chord = note->IsChordTone(); chord && chord->m_crossStaff) element = chord;
+    const Layer *layer
+        = element->m_crossStaff ? element->m_crossLayer : vrv_cast<const Layer *>(note->GetFirstAncestor(LAYER));
+    return layer ? layer->GetDrawingStemDir(note) : STEMDIRECTION_NONE;
 }
 
 data_STEMDIRECTION Tie::GetExpectedSide(const Note *note) const
@@ -643,6 +640,8 @@ bool Tie::IsSideFree(
     const Staff *staff = startNote->GetAncestorStaff(RESOLVE_CROSS_STAFF);
     const Doc *doc = vrv_cast<const Doc *>(this->GetFirstAncestor(DOC));
     if (!measure || !endMeasure || !system || !staff || !doc) return false;
+    // The page of the end note may not be laid out yet
+    if (!startNote->GetAlignment() || !endNote->GetAlignment()) return false;
 
     // A tie that is short, or may be because it is split between systems, starts and ends over the note heads
     const bool isSplit = (system != endNote->GetFirstAncestor(SYSTEM));
@@ -662,22 +661,20 @@ bool Tie::IsSideFree(
     if (withTies && this->MeetsOtherTies(startNote, endNote, side)) return false;
     if (this->MeetsSlurs(startNote, endNote, side)) return false;
 
-    if (measure == endMeasure) return !this->MeetsElements(startNote, endNote, side, measure, isShort, withRests);
+    if (this->MeetsElements(startNote, endNote, side, measure, isShort, withRests)
+        || this->MeetsUntimedElements(startNote, endNote, side, measure, withRests)) {
+        return false;
+    }
+    if (measure == endMeasure) return true;
 
     // Do not look for a better side across whole measures
     const Object *endSystem = endNote->GetFirstAncestor(SYSTEM);
     const Object *next = system->GetNext(measure, MEASURE);
     if ((isSplit && next) || ((isSplit ? endSystem->GetFirst(MEASURE) : next) != endMeasure)) return false;
 
-    // A change of clef, key or time signature at the barline
-    const Layer *endLayer = vrv_cast<const Layer *>(endNote->GetFirstAncestor(LAYER));
-    if (!isSplit && endLayer
-        && (endLayer->GetStaffDefClef() || endLayer->GetStaffDefKeySig() || endLayer->GetStaffDefMeterSig())
-        && IsInTheWay(startNote, side, 0, 2 * (staff->m_drawingLines - 1))) {
-        return false;
-    }
-    return !this->MeetsElements(startNote, endNote, side, measure, isShort, withRests)
-        && !this->MeetsElements(startNote, endNote, side, endMeasure, isShort, withRests);
+    return (isSplit || !this->MeetsStaffDefElements(startNote, endMeasure, side))
+        && !this->MeetsElements(startNote, endNote, side, endMeasure, isShort, withRests)
+        && !this->MeetsUntimedElements(startNote, endNote, side, endMeasure, withRests);
 }
 
 bool Tie::IsInTheWay(const Note *note, data_STEMDIRECTION side, double loc1, double loc2)
@@ -692,23 +689,23 @@ bool Tie::MeetsOtherTies(const Note *startNote, const Note *endNote, data_STEMDI
 {
     const Object *measure = startNote->GetFirstAncestor(MEASURE);
     const Object *endMeasure = endNote->GetFirstAncestor(MEASURE);
-    const Fraction startTime = GetOnset(startNote);
-    const Fraction endTime = GetOnset(endNote);
+    const Fraction startTime = startNote->GetAlignment()->GetTime();
+    const Fraction endTime = endNote->GetAlignment()->GetTime();
     const int staffN = startNote->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN();
 
     for (const Object *object : startNote->GetFirstAncestor(SYSTEM)->FindAllDescendantsByType(TIE)) {
         const Tie *tie = vrv_cast<const Tie *>(object);
         const Note *start = dynamic_cast<const Note *>(tie->GetStart());
         const Note *end = dynamic_cast<const Note *>(tie->GetEnd());
-        if ((tie == this) || !start || !end) continue;
+        if ((tie == this) || !start || !end || !start->GetAlignment() || !end->GetAlignment()) continue;
         if (start->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN() != staffN) continue;
 
         // Only the ties that sound together with this one
         const Object *firstMeasure = start->GetFirstAncestor(MEASURE);
         const Object *lastMeasure = end->GetFirstAncestor(MEASURE);
-        const bool isBefore = (lastMeasure == measure) ? (GetOnset(end) <= startTime)
+        const bool isBefore = (lastMeasure == measure) ? (end->GetAlignment()->GetTime() <= startTime)
                                                        : Object::IsPreOrdered(lastMeasure, measure);
-        const bool isAfter = (firstMeasure == endMeasure) ? (GetOnset(start) >= endTime)
+        const bool isAfter = (firstMeasure == endMeasure) ? (start->GetAlignment()->GetTime() >= endTime)
                                                           : Object::IsPreOrdered(endMeasure, firstMeasure);
         if (isBefore || isAfter) continue;
 
@@ -733,10 +730,11 @@ bool Tie::MeetsOtherTies(const Note *startNote, const Note *endNote, data_STEMDI
 bool Tie::MeetsSlurs(const Note *startNote, const Note *endNote, data_STEMDIRECTION side) const
 {
     auto isAt = [](const LayerElement *element, const Note *note) {
-        const Object *tone = note->IsChordTone();
-        return element && ((element == note) || (element == tone) || (element->GetAlignment() == note->GetAlignment()));
+        return element && (element->GetAlignment() == note->GetAlignment());
     };
-    for (const Object *object : startNote->GetFirstAncestor(MEASURE)->FindAllDescendantsByType(SLUR)) {
+    const Measure *measure = vrv_cast<const Measure *>(startNote->GetFirstAncestor(MEASURE));
+    const Staff *staff = startNote->GetAncestorStaff(RESOLVE_CROSS_STAFF);
+    for (const Object *object : measure->FindAllDescendantsByType(SLUR)) {
         const Slur *slur = vrv_cast<const Slur *>(object);
         const SlurCurveDirection curveDir = slur->GetDrawingCurveDir();
         // Only a slur between the same notes as the tie runs right along it
@@ -744,8 +742,8 @@ bool Tie::MeetsSlurs(const Note *startNote, const Note *endNote, data_STEMDIRECT
             || !isAt(slur->GetStart(), startNote) || !isAt(slur->GetEnd(), endNote)) {
             continue;
         }
-        const Staff *staff = slur->GetStart()->GetAncestorStaff(RESOLVE_CROSS_STAFF);
-        if (staff == startNote->GetAncestorStaff(RESOLVE_CROSS_STAFF)) return true;
+        const std::vector<const Staff *> staves = slur->GetTstampStaves(measure, slur);
+        if (std::find(staves.begin(), staves.end(), staff) != staves.end()) return true;
     }
     return false;
 }
@@ -755,9 +753,9 @@ bool Tie::MeetsElements(const Note *startNote, const Note *endNote, data_STEMDIR
 {
     const bool isFirst = (measure == startNote->GetFirstAncestor(MEASURE));
     const bool isLast = (measure == endNote->GetFirstAncestor(MEASURE));
-    const Fraction from = isFirst ? GetOnset(startNote) : Fraction(0);
+    const Fraction from = isFirst ? startNote->GetAlignment()->GetTime() : Fraction(0);
     // Include what starts together with the end note
-    const Fraction to = isLast ? GetOnset(endNote) + Fraction(1, 1024) : Fraction(1000);
+    const Fraction to = isLast ? endNote->GetAlignment()->GetTime() + Fraction(1, 1024) : Fraction(1000);
     const Layer *layer = vrv_cast<const Layer *>((isFirst ? startNote : endNote)->GetFirstAncestor(LAYER));
     const Staff *staff = startNote->GetAncestorStaff(RESOLVE_CROSS_STAFF);
     const int radius = startNote->GetDrawingRadius(vrv_cast<const Doc *>(this->GetFirstAncestor(DOC)));
@@ -770,7 +768,7 @@ bool Tie::MeetsElements(const Note *startNote, const Note *endNote, data_STEMDIR
             const Fraction time = element->GetAlignment()->GetTime();
             if (time < from) continue;
             const bool isAtStart = isFirst && (time == from);
-            const bool isAtEnd = isLast && (time == GetOnset(endNote));
+            const bool isAtEnd = isLast && (time == endNote->GetAlignment()->GetTime());
             const bool isBetween = !isAtStart && !isAtEnd;
             // What stands above or below the two notes is out of the way, unless it is moved to the side of the tie
             const bool isMoved = (isAtStart && (element->GetDrawingX() > startNote->GetDrawingX() + radius))
@@ -784,6 +782,54 @@ bool Tie::MeetsElements(const Note *startNote, const Note *endNote, data_STEMDIR
         }
     }
     return false;
+}
+
+bool Tie::MeetsUntimedElements(const Note *startNote, const Note *endNote, data_STEMDIRECTION side,
+    const Measure *measure, bool withRests) const
+{
+    const Staff *staff = startNote->GetAncestorStaff(RESOLVE_CROSS_STAFF);
+    AttNIntegerComparison isSameStaff(STAFF, staff->GetN());
+    const Object *measureStaff = measure->FindDescendantByComparison(&isSameStaff);
+    if (!measureStaff) return false;
+    const Doc *doc = vrv_cast<const Doc *>(this->GetFirstAncestor(DOC));
+    const double unit = doc->GetDrawingUnit(staff->m_drawingStaffSize);
+
+    ListOfConstObjects objects;
+    ClassIdsComparison isUntimed({ CLEF, MREST, NOTE });
+    measureStaff->FindAllDescendantsByComparison(&objects, &isUntimed);
+    for (const Object *object : objects) {
+        const LayerElement *element = vrv_cast<const LayerElement *>(object);
+        if (element->Is(MREST)) {
+            // It stands in the middle of the measure
+            const double loc
+                = startNote->GetDrawingLoc() + (element->GetDrawingY() - startNote->GetDrawingY()) / unit;
+            if (withRests && IsInTheWay(startNote, side, loc - 1.5, loc + 1.5)) return true;
+            continue;
+        }
+        if ((measure == startNote->GetFirstAncestor(MEASURE)) && (element->GetDrawingX() <= startNote->GetDrawingX())) {
+            continue;
+        }
+        if ((measure == endNote->GetFirstAncestor(MEASURE)) && (element->GetDrawingX() >= endNote->GetDrawingX())) {
+            continue;
+        }
+        // The notes after a clef cannot be compared with the ones before it
+        if (element->Is(CLEF)) return true;
+        if (element->IsGraceNote() && this->MeetsElement(startNote, side, element, true, true, true)) return true;
+    }
+    return false;
+}
+
+bool Tie::MeetsStaffDefElements(const Note *startNote, const Measure *measure, data_STEMDIRECTION side) const
+{
+    const Staff *staff = startNote->GetAncestorStaff(RESOLVE_CROSS_STAFF);
+    AttNIntegerComparison isSameStaff(STAFF, staff->GetN());
+    const Object *measureStaff = measure->FindDescendantByComparison(&isSameStaff);
+    // Only the first layer has them
+    const Layer *layer = measureStaff ? vrv_cast<const Layer *>(measureStaff->FindDescendantByType(LAYER)) : NULL;
+    if (!layer) return false;
+    const bool hasChange = layer->GetStaffDefClef() || layer->GetStaffDefKeySig() || layer->GetStaffDefMeterSig()
+        || layer->GetStaffDefMeterSigGrp();
+    return hasChange && IsInTheWay(startNote, side, 0, 2 * (staff->m_drawingLines - 1));
 }
 
 bool Tie::MeetsElement(const Note *startNote, data_STEMDIRECTION side, const LayerElement *element, bool withHeads,

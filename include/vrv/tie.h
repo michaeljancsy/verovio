@@ -127,6 +127,11 @@ private:
     bool MeetsSlurs(const Note *startNote, const Note *endNote, data_STEMDIRECTION side) const;
     bool MeetsElements(const Note *startNote, const Note *endNote, data_STEMDIRECTION side, const Measure *measure,
         bool isShort, bool withRests) const;
+    // The same for clefs, rests of the whole measure and grace notes, which are not found by their time
+    bool MeetsUntimedElements(const Note *startNote, const Note *endNote, data_STEMDIRECTION side,
+        const Measure *measure, bool withRests) const;
+    // The same for a change of clef, key or time signature at the start of the measure
+    bool MeetsStaffDefElements(const Note *startNote, const Measure *measure, data_STEMDIRECTION side) const;
     bool MeetsElement(const Note *startNote, data_STEMDIRECTION side, const LayerElement *element, bool withHeads,
         bool withAccids, bool withStem) const;
 
