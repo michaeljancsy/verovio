@@ -624,12 +624,10 @@ void MusicXmlInput::OpenTie(Note *note, Tie *tie, int layerNum)
 
 void MusicXmlInput::CloseTie(Note *note, int layerNum)
 {
-    // Add notes matching an open tie to m_tieStopStack.
-    for (const musicxml::OpenTie &tie : m_tieStack) {
-        if (this->MatchTieNotes(tie.m_note, note)) {
-            m_tieStopStack.push_back(musicxml::CloseTie(note, layerNum));
-        }
-    }
+    // The start of the tie can come later in the file, so keep the stop even if no open tie matches yet
+    const int matchingTies = (int)std::count_if(m_tieStack.begin(), m_tieStack.end(),
+        [this, note](const musicxml::OpenTie &tie) { return this->MatchTieNotes(tie.m_note, note); });
+    m_tieStopStack.insert(m_tieStopStack.end(), std::max(matchingTies, 1), musicxml::CloseTie(note, layerNum));
 }
 
 bool MusicXmlInput::MatchTieNotes(const Note *start, const Note *end) const
