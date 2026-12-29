@@ -277,6 +277,7 @@ namespace musicxml {
         Note *m_note = NULL;
         int m_layerNum = 0;
         Fraction m_endTime; // where the note ends within the current measure, negative if it did before
+        bool m_isOld = false; // started in the measure before
     };
 
     struct CloseTie {
