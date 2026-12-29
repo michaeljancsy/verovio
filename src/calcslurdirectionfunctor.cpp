@@ -9,6 +9,11 @@
 
 //----------------------------------------------------------------------------
 
+#include <algorithm>
+#include <array>
+
+//----------------------------------------------------------------------------
+
 #include "chord.h"
 #include "doc.h"
 #include "findfunctor.h"
@@ -151,7 +156,7 @@ ListOfConstObjects CalcSlurDirectionFunctor::CollectVisibleNotes(const Slur *slu
     for (const Object *measure : measures) {
         for (const Object *object : measure->FindAllDescendantsByType(NOTE, false)) {
             const Note *note = vrv_cast<const Note *>(object);
-            if (!note->GetAlignment() || (note->GetVisible() == BOOLEAN_false)) continue;
+            if (!note->GetAlignment() || !note->IsVisible()) continue;
             if (!staffNs.contains(note->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN())) continue;
             const Fraction time = note->GetAlignment()->GetTime();
             if ((measure == startMeasure) && (time < start->GetAlignment()->GetTime())) continue;
@@ -169,7 +174,7 @@ data_STEMDIRECTION CalcSlurDirectionFunctor::GetVisibleStemDir(const LayerElemen
     }
     // Whole and longer notes have a stem direction, but no stem
     const DurationInterface *duration = element->GetDurationInterface();
-    if (duration && (duration->GetActualDur() < DURATION_2)) return STEMDIRECTION_NONE;
+    if (duration && (duration->GetNoteOrChordDur(element) < DURATION_2)) return STEMDIRECTION_NONE;
     const StemmedDrawingInterface *interface = element->GetStemmedDrawingInterface();
     return interface ? interface->GetDrawingStemDir() : STEMDIRECTION_NONE;
 }
@@ -181,14 +186,22 @@ curvature_CURVEDIR CalcSlurDirectionFunctor::GetCurveDirectionAwayFromOtherLayer
     const LayerElement *end = slur->GetEnd();
     if (start->Is(TIMESTAMP_ATTR) || end->Is(TIMESTAMP_ATTR)) return curvature_CURVEDIR_NONE;
     if (!start->GetAlignment() || !end->GetAlignment()) return curvature_CURVEDIR_NONE;
+    // Open slurs can end on a barline, which has no staff
+    if (!start->GetAncestorStaff(RESOLVE_CROSS_STAFF, false)) return curvature_CURVEDIR_NONE;
+    if (!end->GetAncestorStaff(RESOLVE_CROSS_STAFF, false)) return curvature_CURVEDIR_NONE;
 
     // With another layer at the start of the slur, the direction of its layer decides
     const auto [layer, layerElement] = slur->GetBoundaryLayer();
     if (!layer || (layer->GetDrawingStemDir(layerElement) != STEMDIRECTION_NONE)) return curvature_CURVEDIR_NONE;
 
     const ListOfConstObjects notes = this->CollectVisibleNotes(slur, system);
-    const std::set<int> slurLayerNs = { start->GetOriginalLayerN(), end->GetOriginalLayerN() };
-    auto isInSlurLayer = [&slurLayerNs](const Note *note) { return slurLayerNs.contains(note->GetOriginalLayerN()); };
+    auto isInSlurLayer = [start, end](const Note *note) {
+        auto isInLayerOf = [note](const LayerElement *element) {
+            return (note->GetOriginalLayerN() == element->GetOriginalLayerN())
+                && (note->GetAncestorStaff()->GetN() == element->GetAncestorStaff()->GetN());
+        };
+        return isInLayerOf(start) || isInLayerOf(end);
+    };
 
     // At the start and the end, a note without a stem of its own or with the same stem direction looks like a further
     // note of the same chord
@@ -202,6 +215,10 @@ curvature_CURVEDIR CalcSlurDirectionFunctor::GetCurveDirectionAwayFromOtherLayer
                 && ((stemDir == STEMDIRECTION_NONE) || (stemDir == this->GetVisibleStemDir(element)));
         });
     };
+    auto getDuration = [](const Note *note) {
+        const Chord *chord = note->IsChordTone();
+        return chord ? chord->GetAlignmentDuration() : note->GetAlignmentDuration();
+    };
     auto soundsWithSlurLayer = [&](const Note *note) {
         const Fraction time = note->GetAlignment()->GetTime();
         return std::any_of(notes.begin(), notes.end(), [&](const Object *object) {
@@ -209,8 +226,7 @@ curvature_CURVEDIR CalcSlurDirectionFunctor::GetCurveDirectionAwayFromOtherLayer
             if (!isInSlurLayer(other)) return false;
             if (other->GetFirstAncestor(MEASURE) != note->GetFirstAncestor(MEASURE)) return false;
             const Fraction otherTime = other->GetAlignment()->GetTime();
-            return (time < otherTime + other->GetAlignmentDuration())
-                && (otherTime < time + note->GetAlignmentDuration());
+            return (time < otherTime + getDuration(other)) && (otherTime < time + getDuration(note));
         });
     };
 
