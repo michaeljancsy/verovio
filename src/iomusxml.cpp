@@ -2168,6 +2168,7 @@ bool MusicXmlInput::ReadMusicXmlMeasure(
     // clear stop stacks after each measure
     m_hairpinStopStack.clear();
     m_tieStopStack.clear();
+    m_tieEndNotes.clear();
 
     for (Object *staff : measure->GetChildren()) {
         if (!staff->Is(STAFF)) {
@@ -2238,6 +2239,7 @@ void MusicXmlInput::MatchTies(bool isExact, bool matchLayers, bool isChosenReadi
                 && this->MatchTieNotes(iter->m_note, jter->m_note, iter->m_asWritten == isChosenReading)
                 && (!matchLayers || (iter->m_layerNum == jter->m_layerNum))) {
                 iter->m_tie->SetEndid("#" + jter->m_note->GetID());
+                m_tieEndNotes.insert(jter->m_note);
                 tieMatched = true;
                 break;
             }
@@ -2254,7 +2256,9 @@ void MusicXmlInput::MatchTies(bool isExact, bool matchLayers, bool isChosenReadi
 
 void MusicXmlInput::MatchTiesToNextNotes(const Measure *measure)
 {
-    // Some files mark only the start of a tie. It ends on the same note directly after, but not on a grace note.
+    // Some files mark only the start of a tie. It ends on the same note directly after. Grace notes are left out,
+    // because several can stand in a row, and so are hidden notes, because their ties would be seen without them.
+    auto canHaveTie = [](const Note *note) { return !note->IsGraceNote() && (note->GetVisible() != BOOLEAN_false); };
     if (m_tieStack.empty()) return;
     const ListOfConstObjects notes = measure->FindAllDescendantsByType(NOTE);
     std::vector<musicxml::OpenTie>::iterator iter = m_tieStack.begin();
@@ -2262,8 +2266,9 @@ void MusicXmlInput::MatchTiesToNextNotes(const Measure *measure)
         const int staffN = iter->m_note->GetAncestorStaff()->GetN();
         const Note *nextNote = NULL; // on the same staff, if possible in the same voice
         for (const Object *object : notes) {
+            if (!canHaveTie(iter->m_note)) break;
             const Note *note = vrv_cast<const Note *>(object);
-            if ((note == iter->m_note) || note->IsGraceNote() || (note->GetScoreTimeOnset() != iter->m_endTime)
+            if ((note == iter->m_note) || !canHaveTie(note) || (note->GetScoreTimeOnset() != iter->m_endTime)
                 || !this->MatchTieNotes(iter->m_note, note, true) || !this->MatchTieNotes(iter->m_note, note, false)) {
                 continue;
             }
@@ -2278,7 +2283,8 @@ void MusicXmlInput::MatchTiesToNextNotes(const Measure *measure)
             if (isSameVoice) break;
         }
         if (nextNote) {
-            iter->m_tie->SetEndid("#" + nextNote->GetID());
+            // When two voices write the same tie, one of them is enough
+            if (m_tieEndNotes.insert(nextNote).second) iter->m_tie->SetEndid("#" + nextNote->GetID());
             iter = m_tieStack.erase(iter);
         }
         else {
@@ -4874,6 +4880,7 @@ void MusicXmlInput::ReadMusicXmlTies(
                 && (m_tieStack.back().m_layerNum == layer->GetN())
                 && (m_tieStack.back().m_endTime >= note->GetScoreTimeOnset())) {
                 m_tieStack.back().m_tie->SetEndid("#" + note->GetID());
+                m_tieEndNotes.insert(note);
                 m_tieStack.pop_back();
             }
             else {

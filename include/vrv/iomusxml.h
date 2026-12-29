@@ -725,6 +725,8 @@ private:
     std::vector<musicxml::OpenTie> m_tieStack;
     /* The stack for tie stops that might come before that tie was opened */
     std::vector<musicxml::CloseTie> m_tieStopStack;
+    /* the notes of the current measure on which a tie ends */
+    std::set<const Note *> m_tieEndNotes;
     /* The stack for hairpins */
     std::vector<std::pair<Hairpin *, musicxml::OpenSpanner>> m_hairpinStack;
     /* The stack for hairpin stops that might occur before a hairpin was started staffNumber, tStamp2, (hairpinNumber,
