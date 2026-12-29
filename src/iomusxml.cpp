@@ -314,6 +314,7 @@ void MusicXmlInput::InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, in
             // If corresponding time couldn't be found (i.e. it's higher than any other duration in the layer) - add
             // clef to the end of the layer
             if (start == m_layerTimes.at(otherLayer).end()) {
+                this->FillLayerBeforeClef(otherLayer, scoreOnset);
                 otherLayer->AddChild(clefToAdd);
                 m_layerTimes.at(otherLayer).emplace(std::prev(m_layerTimes.at(otherLayer).end())->first, clefToAdd);
             }
@@ -326,6 +327,36 @@ void MusicXmlInput::InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, in
             }
         }
     }
+}
+
+void MusicXmlInput::FillLayerBeforeClef(Layer *layer, int scoreOnset)
+{
+    const Object *measure = layer->GetFirstAncestor(MEASURE);
+    if (!measure || !m_layerEndTimes.contains(layer)) return;
+
+    // These last the whole measure, whatever duration the file gives
+    ClassIdsComparison isWholeMeasure({ MREST, MRPT, MULTIREST, MULTIRPT });
+    if (layer->FindDescendantByComparison(&isWholeMeasure)) return;
+
+    // The other parts can have other divisions
+    const int ppq = m_layerPpqs.at(layer);
+    int measureEnd = 0;
+    for (const Object *object : measure->FindAllDescendantsByType(LAYER)) {
+        const auto iter = m_layerEndTimes.find(const_cast<Layer *>(vrv_cast<const Layer *>(object)));
+        if (iter == m_layerEndTimes.end()) continue;
+        measureEnd = std::max(measureEnd, (int)((double)iter->second * ppq / m_layerPpqs.at(iter->first)));
+    }
+    const std::multimap<int, LayerElement *> &times = m_layerTimes.at(layer);
+    const int layerEnd = std::max(m_layerEndTimes.at(layer), times.empty() ? 0 : times.rbegin()->first);
+    const int gap = std::min(scoreOnset, measureEnd) - layerEnd;
+    if (gap <= 0) return;
+
+    // This runs after all measures are read, and the divisions can have changed since this one
+    const int currentPpq = std::exchange(m_ppq, ppq);
+    m_elementStackMap[layer].clear();
+    this->FillSpace(layer, gap, false, layerEnd);
+    m_ppq = currentPpq;
+    m_layerEndTimes[layer] = layerEnd + gap;
 }
 
 void MusicXmlInput::InsertClefIntoObject(
@@ -463,6 +494,7 @@ void MusicXmlInput::AddLayerElement(Layer *layer, LayerElement *element, int dur
     if (!element->GetParent()) return;
 
     m_layerEndTimes[layer] = m_durTotal + duration;
+    m_layerPpqs[layer] = m_ppq;
     if (!element->IsAnyOf(std::array{ BEAM, TUPLET })) {
         m_layerTimes[layer].emplace(m_durTotal + duration, element);
     }
