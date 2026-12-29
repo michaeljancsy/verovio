@@ -2256,9 +2256,8 @@ void MusicXmlInput::MatchTies(bool isExact, bool matchLayers, bool isChosenReadi
 
 void MusicXmlInput::MatchTiesToNextNotes(const Measure *measure)
 {
-    // Some files mark only the start of a tie. It ends on the same note directly after. Grace notes are left out,
-    // because several can stand in a row, and so are hidden notes, because their ties would be seen without them.
-    auto canHaveTie = [](const Note *note) { return !note->IsGraceNote() && (note->GetVisible() != BOOLEAN_false); };
+    // Some files mark only the start of a tie. It ends on the same note directly after, but not on a grace note.
+    // Hidden notes are left out, because their ties would be seen without them.
     if (m_tieStack.empty()) return;
     const ListOfConstObjects notes = measure->FindAllDescendantsByType(NOTE);
     std::vector<musicxml::OpenTie>::iterator iter = m_tieStack.begin();
@@ -2266,9 +2265,10 @@ void MusicXmlInput::MatchTiesToNextNotes(const Measure *measure)
         const int staffN = iter->m_note->GetAncestorStaff()->GetN();
         const Note *nextNote = NULL; // on the same staff, if possible in the same voice
         for (const Object *object : notes) {
-            if (!canHaveTie(iter->m_note)) break;
+            if (iter->m_note->GetVisible() == BOOLEAN_false) break;
             const Note *note = vrv_cast<const Note *>(object);
-            if ((note == iter->m_note) || !canHaveTie(note) || (note->GetScoreTimeOnset() != iter->m_endTime)
+            if ((note == iter->m_note) || note->IsGraceNote() || (note->GetVisible() == BOOLEAN_false)
+                || (note->GetScoreTimeOnset() != iter->m_endTime)
                 || !this->MatchTieNotes(iter->m_note, note, true) || !this->MatchTieNotes(iter->m_note, note, false)) {
                 continue;
             }
