@@ -233,13 +233,15 @@ namespace musicxml {
     };
 
     struct ClefChange {
-        ClefChange(int measureCount, Staff *staff, Layer *layer, Clef *clef, const int &scoreOnset, bool afterBarline)
+        ClefChange(int measureCount, Staff *staff, Layer *layer, Clef *clef, const int &scoreOnset, int ppq,
+            bool afterBarline)
         {
             m_measureCount = measureCount;
             m_staff = staff;
             m_layer = layer;
             m_clef = clef;
             m_scoreOnset = scoreOnset;
+            m_ppq = ppq;
             m_afterBarline = afterBarline;
         }
 
@@ -248,6 +250,7 @@ namespace musicxml {
         Layer *m_layer;
         Clef *m_clef;
         int m_scoreOnset; // the score position of clef change
+        int m_ppq; // the divisions of the score position
         bool m_afterBarline = false; // musicXML attribute
     };
 
