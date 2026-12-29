@@ -470,9 +470,10 @@ void MusicXmlInput::AddLayerElement(Layer *layer, LayerElement *element, int dur
     assert(element);
 
     int currTime = 0;
-    if (m_layerEndTimes.contains(layer)) currTime = m_layerEndTimes.at(layer);
+    // A gap cannot start before the measure, even when a wrong backup in the file goes there
+    if (m_layerEndTimes.contains(layer)) currTime = std::max(m_layerEndTimes.at(layer), 0);
     if ((layer->GetChildren().size() == 0 && m_durTotal > 0) || currTime < m_durTotal) {
-        this->FillSpace(layer, m_durTotal - currTime, true);
+        this->FillSpace(layer, m_durTotal - currTime, true, currTime);
     }
 
     if (m_elementStackMap.at(layer).empty()) {
@@ -610,9 +611,10 @@ void MusicXmlInput::FillSpace(Layer *layer, int dur, bool withClefs, int offset)
         int processed = 0;
         for (auto &clefChange : m_clefChangeQueue) {
             if (clefChange.m_layer != layer) continue;
-            if (clefChange.m_scoreOnset < dur) {
-                durs.push_back(clefChange.m_scoreOnset - processed);
-                processed = clefChange.m_scoreOnset;
+            const int clefOnset = clefChange.m_scoreOnset - offset;
+            if ((clefOnset > processed) && (clefOnset < dur)) {
+                durs.push_back(clefOnset - processed);
+                processed = clefOnset;
             }
         }
         if (processed > 0 && processed < dur) {
@@ -622,7 +624,7 @@ void MusicXmlInput::FillSpace(Layer *layer, int dur, bool withClefs, int offset)
             int processed = 0;
             for (auto durList : durs) {
                 // Call it recursively with split durations and the processed offset
-                this->FillSpace(layer, durList, false, processed);
+                this->FillSpace(layer, durList, false, offset + processed);
                 processed += durList;
             }
             return;
