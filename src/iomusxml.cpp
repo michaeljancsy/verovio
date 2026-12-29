@@ -2076,11 +2076,12 @@ void MusicXmlInput::MatchTies(bool isExact, bool matchLayers)
         bool tieMatched = false;
         std::vector<musicxml::CloseTie>::iterator jter;
         for (jter = m_tieStopStack.begin(); jter != m_tieStopStack.end(); ++jter) {
-            // Match a tie stop to the same pitch or TAB position, with start note earlier than end note,
-            // and with earliest end note.
-            if (this->MatchTieNotes(iter->m_note, jter->m_note)
-                && (iter->m_note->GetScoreTimeOnset() < jter->m_note->GetScoreTimeOnset())
-                && (!isExact || (iter->m_endTime == jter->m_note->GetScoreTimeOnset()))
+            const Fraction stopTime = jter->m_note->GetScoreTimeOnset();
+            // A grace note takes no time, so it starts when the note it is tied to does
+            const bool isInTime
+                = isExact ? (iter->m_endTime == stopTime) : (iter->m_note->GetScoreTimeOnset() < stopTime);
+            // Match a tie stop to the same pitch or TAB position, with earliest end note.
+            if (isInTime && (iter->m_note != jter->m_note) && this->MatchTieNotes(iter->m_note, jter->m_note)
                 && (!matchLayers || (iter->m_layerNum == jter->m_layerNum))) {
                 iter->m_tie->SetEndid("#" + jter->m_note->GetID());
                 tieMatched = true;
