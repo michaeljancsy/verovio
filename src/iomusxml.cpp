@@ -3135,6 +3135,11 @@ void MusicXmlInput::ReadMusicXmlNote(
 
     const bool readBeamsAndTuplets = ReadMusicXmlBeamsAndTuplets(node, layer, isChord);
 
+    if (!isChord) {
+        m_unmarkedTuplet = !isTablature && this->IsUnmarkedTupletNote(node, layer);
+        if (m_unmarkedTuplet) this->AddHiddenTuplet(node.child("time-modification"), layer);
+    }
+
     // beam start
     bool beamStart = node.select_node("beam[@number='1'][text()='begin']");
     // tremolos
@@ -4187,7 +4192,7 @@ void MusicXmlInput::ReadMusicXmlNote(
 
     // tuplet end
     pugi::xpath_node tupletEnd = node.select_node("notations/tuplet[@type='stop']");
-    if (tupletEnd) {
+    if (tupletEnd || (m_unmarkedTuplet && !nextIsChord)) {
         this->RemoveLastFromStack(TUPLET, layer);
     }
 
@@ -4578,6 +4583,40 @@ bool MusicXmlInput::IsUnfinishedGraceTuplet(const pugi::xml_node &node, const pu
         openCount += startCount;
     }
     return true;
+}
+
+bool MusicXmlInput::IsUnmarkedTupletNote(const pugi::xml_node &node, Layer *layer)
+{
+    const pugi::xml_node modification = node.child("time-modification");
+    if (!modification || node.child("grace") || !node.child("type") || (m_ppq <= 0)) return false;
+    if (node.select_node("rest[@measure='yes']")) return false;
+    // The two notes of a tremolo have a time modification too, but no tuplet
+    if (this->IsInStack(TUPLET, layer) || this->IsInStack(FTREM, layer)) return false;
+    if (node.select_node("notations/ornaments/tremolo[@type='start' or @type='stop']")) return false;
+    // A stop without a start: the file does mark a tuplet, but not from this note on
+    if (node.select_node("notations/tuplet[@type='stop']")) return false;
+
+    const int num = modification.child("actual-notes").text().as_int();
+    const int numbase = modification.child("normal-notes").text().as_int();
+    const int duration = node.child("duration").text().as_int();
+    if ((num <= 0) || (numbase <= 0) || (duration <= 0)) return false;
+
+    // Some files give a time modification, but the full duration
+    const int dots = (int)node.select_nodes("dot").size();
+    const double written
+        = m_ppq * pow(2, DURATION_4 - ConvertTypeToDur(node.child("type").text().as_string())) * (2 - pow(2, -dots));
+    return std::abs(duration - written * numbase / num) < std::abs(duration - written);
+}
+
+void MusicXmlInput::AddHiddenTuplet(const pugi::xml_node &modification, Layer *layer)
+{
+    Tuplet *tuplet = new Tuplet();
+    tuplet->SetNum(modification.child("actual-notes").text().as_int());
+    tuplet->SetNumbase(modification.child("normal-notes").text().as_int());
+    tuplet->SetNumVisible(BOOLEAN_false);
+    tuplet->SetBracketVisible(BOOLEAN_false);
+    this->AddLayerElement(layer, tuplet);
+    m_elementStackMap.at(layer).push_back(tuplet);
 }
 
 void MusicXmlInput::ReadMusicXmlTupletStart(const pugi::xml_node &node, const pugi::xml_node &tupletStart, Layer *layer)
