@@ -205,6 +205,14 @@ void View::DrawSystem(DeviceContext *dc, System *system)
 
     this->DrawSystemDivider(dc, system, firstMeasure);
 
+    // The stems are drawn before the beamSpans, so calculate these now, including those from previous systems
+    for (Object *object : *system->GetDrawingList()) {
+        if (!object->Is(BEAMSPAN)) continue;
+        BeamSpan *beamSpan = vrv_cast<BeamSpan *>(object);
+        BeamSpanSegment *segment = beamSpan->GetSegmentForSystem(system);
+        if (segment) beamSpan->CalcSegmentBeam(m_doc, segment);
+    }
+
     // first we need to clear the drawing list of postponed elements
     system->ResetDrawingList();
 
@@ -1794,15 +1802,6 @@ void View::DrawMeasureChildren(DeviceContext *dc, Object *parent, Measure *measu
     assert(parent);
     assert(measure);
     assert(system);
-
-    ListOfObjects objects = parent->FindAllDescendantsByType(BEAMSPAN, false);
-    for (Object *element : objects) {
-        BeamSpan *beamSpan = vrv_cast<BeamSpan *>(element);
-        BeamSpanSegment *segment = beamSpan->GetSegmentForSystem(system);
-        if (segment) {
-            segment->CalcBeam(segment->GetLayer(), segment->GetStaff(), m_doc, beamSpan, beamSpan->m_drawingPlace);
-        }
-    }
 
     for (Object *current : parent->GetChildren()) {
         if (current->Is(OSSIA)) {

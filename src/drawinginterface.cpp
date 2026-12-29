@@ -293,13 +293,13 @@ void BeamDrawingInterface::InitGraceStemDir(bool graceGrp)
     }
 }
 
-bool BeamDrawingInterface::IsHorizontal() const
+bool BeamDrawingInterface::IsHorizontal(const ArrayOfBeamElementCoords &coords) const
 {
-    if (this->IsRepeatedPattern()) {
+    if (this->IsRepeatedPattern(coords)) {
         return true;
     }
 
-    if (this->HasOneStepHeight()) return true;
+    if (this->HasOneStepHeight(coords)) return true;
 
     // if (m_drawingPlace == BEAMPLACE_mixed) return true;
 
@@ -307,10 +307,10 @@ bool BeamDrawingInterface::IsHorizontal() const
 
     std::vector<int> items;
     std::vector<data_BEAMPLACE> directions;
-    items.reserve(m_beamElementCoords.size());
-    directions.reserve(m_beamElementCoords.size());
+    items.reserve(coords.size());
+    directions.reserve(coords.size());
 
-    for (BeamElementCoord *coord : m_beamElementCoords) {
+    for (BeamElementCoord *coord : coords) {
         if (!coord->m_stem || !coord->m_closestNote) continue;
 
         items.push_back(coord->m_closestNote->GetDrawingY());
@@ -416,21 +416,21 @@ bool BeamDrawingInterface::IsHorizontalMixedBeam(
     return result;
 }
 
-bool BeamDrawingInterface::IsRepeatedPattern() const
+bool BeamDrawingInterface::IsRepeatedPattern(const ArrayOfBeamElementCoords &coords) const
 {
     if (m_drawingPlace == BEAMPLACE_mixed) return false;
 
     if (m_drawingPlace == BEAMPLACE_NONE) return false;
 
-    int elementCount = (int)m_beamElementCoords.size();
+    int elementCount = (int)coords.size();
 
     // No pattern with at least 4 elements
     if (elementCount < 4) return false;
 
     std::vector<int> items;
-    items.reserve(m_beamElementCoords.size());
+    items.reserve(coords.size());
 
-    for (BeamElementCoord *coord : m_beamElementCoords) {
+    for (BeamElementCoord *coord : coords) {
         if (!coord->m_stem || !coord->m_closestNote) continue;
 
         // Could this be an overflow with 32 bits? Not sure why DUR_MAX is used here
@@ -470,13 +470,13 @@ bool BeamDrawingInterface::IsRepeatedPattern() const
     return false;
 }
 
-bool BeamDrawingInterface::HasOneStepHeight() const
+bool BeamDrawingInterface::HasOneStepHeight(const ArrayOfBeamElementCoords &coords) const
 {
     if (m_shortestDur < DURATION_32) return false;
 
     int top = -128;
     int bottom = 128;
-    for (BeamElementCoord *coord : m_beamElementCoords) {
+    for (BeamElementCoord *coord : coords) {
         if (coord->m_closestNote) {
             Note *note = vrv_cast<Note *>(coord->m_closestNote);
             assert(note);
