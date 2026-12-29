@@ -588,7 +588,15 @@ void MusicXmlInput::FillSpace(Layer *layer, int dur, bool withClefs, int offset)
     if (m_ppq <= 0) return;
 
     // Count in 1024ths, the shortest duration that can be written, because a gap can have any length
-    const double unit = m_ppq / 256.0;
+    double unit = m_ppq / 256.0;
+    // Within a tuplet, a written quarter does not last a quarter
+    const std::vector<LayerElement *> &stack = m_elementStackMap.at(layer);
+    const auto innermost = std::find_if(
+        stack.rbegin(), stack.rend(), [](const LayerElement *element) { return element->Is(TUPLET); });
+    if (innermost != stack.rend()) {
+        const Tuplet *tuplet = vrv_cast<const Tuplet *>(*innermost);
+        if (tuplet->HasNum() && tuplet->HasNumbase()) unit = unit * tuplet->GetNumbase() / tuplet->GetNum();
+    }
     int unitsLeft = std::lround(dur / unit);
     int unitsFilled = 0;
     while (unitsLeft > 0) {
