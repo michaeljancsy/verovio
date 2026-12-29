@@ -396,6 +396,11 @@ private:
      */
     bool IsUnfinishedGraceTuplet(const pugi::xml_node &node, const pugi::xml_node &tupletStart) const;
     bool IsBeamCrossingTuplet(const pugi::xml_node &node) const;
+    /**
+     * Check for a note or rest with the duration of a tuplet note, for which the file does not mark a tuplet
+     */
+    bool IsUnmarkedTupletNote(const pugi::xml_node &node, Layer *layer);
+    void AddHiddenTuplet(const pugi::xml_node &modification, Layer *layer);
     void ReadMusicXmlTupletStart(const pugi::xml_node &node, const pugi::xml_node &tupletStart, Layer *layer);
     void ReadMusicXmlBeamStart(const pugi::xml_node &node, const pugi::xml_node &beamStart, Layer *layer);
     void ReadMusicXMLMeterSig(const pugi::xml_node &node, Object *parent);
@@ -707,6 +712,8 @@ private:
     /* To remember current layer to properly handle layers/staves/cross-staff elements */
     Layer *m_currentLayer = NULL;
     bool m_isLayerInitialized = false;
+    /* the last tuplet on the stack holds only the current note, for which the file does not mark a tuplet */
+    bool m_unmarkedTuplet = false;
     /* The stack for open slurs */
     std::vector<std::pair<Slur *, musicxml::OpenSlur>> m_slurStack;
     /* The stack for slur stops that might come before the slur has been opened */
