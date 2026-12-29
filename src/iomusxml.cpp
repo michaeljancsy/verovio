@@ -748,12 +748,17 @@ void MusicXmlInput::CloseTie(Note *note, int layerNum)
     m_tieStopStack.insert(m_tieStopStack.end(), std::max(matchingTies, 1), musicxml::CloseTie(note, layerNum));
 }
 
-bool MusicXmlInput::MatchTieNotes(const Note *start, const Note *end) const
+bool MusicXmlInput::MatchTieNotes(const Note *start, const Note *end, bool asWritten) const
 {
     // Staff drawing tuning is not initialized during import, so TAB MIDI pitches cannot be compared yet.
     if (start->HasTabCourse() || end->HasTabCourse()) {
         return start->HasTabCourse() && end->HasTabCourse() && start->HasTabFret() && end->HasTabFret()
             && (start->GetTabCourse() == end->GetTabCourse()) && (start->GetTabFret() == end->GetTabFret());
+    }
+    if (asWritten && start->HasPname()) {
+        const bool isSamePitchClass = ((start->GetMIDIPitch() - end->GetMIDIPitch()) % 12 == 0);
+        return (start->GetPname() == end->GetPname()) && (start->GetOct() == end->GetOct())
+            && isSamePitchClass;
     }
     return start->IsEnharmonicWith(end);
 }
@@ -2147,9 +2152,12 @@ bool MusicXmlInput::ReadMusicXmlMeasure(
     this->MatchBeamSpans(m_measureCounts.at(measure));
 
     // First the ties that stop exactly where their start note ends, because these are certain
+    this->ChooseTieReadings();
     for (const bool isExact : { true, false }) {
-        this->MatchTies(isExact, true);
-        this->MatchTies(isExact, false);
+        for (const bool matchLayers : { true, false }) {
+            this->MatchTies(isExact, matchLayers, true);
+            this->MatchTies(isExact, matchLayers, false);
+        }
     }
     // A tie goes to the same or the next measure, so give up the ones that are older
     const int oldCount
@@ -2192,7 +2200,38 @@ bool MusicXmlInput::ReadMusicXmlMeasure(
     return true;
 }
 
-void MusicXmlInput::MatchTies(bool isExact, bool matchLayers)
+void MusicXmlInput::ChooseTieReadings()
+{
+    // A tie joins notes that sound the same and are at the same height on the staff. Where an octave shift starts or
+    // stops during the tie, only one of the two is true, and files differ in which. In a chord with octaves both can
+    // find a note, so take the one that finds more of them.
+    auto count = [this](const Object *chord, const Note *note, bool asWritten, bool isExact) {
+        return std::count_if(m_tieStack.begin(), m_tieStack.end(), [&](const musicxml::OpenTie &open) {
+            if ((open.m_note != note) && (!chord || (open.m_note->GetFirstAncestor(CHORD) != chord))) return false;
+            return std::any_of(m_tieStopStack.begin(), m_tieStopStack.end(), [&](const musicxml::CloseTie &close) {
+                return (open.m_note != close.m_note) && this->IsTieInTime(open, close, isExact)
+                    && this->MatchTieNotes(open.m_note, close.m_note, asWritten);
+            });
+        });
+    };
+    for (musicxml::OpenTie &openTie : m_tieStack) {
+        const Object *chord = openTie.m_note->GetFirstAncestor(CHORD);
+        auto counts = [&](bool asWritten) {
+            return std::make_pair(
+                count(chord, openTie.m_note, asWritten, true), count(chord, openTie.m_note, asWritten, false));
+        };
+        openTie.m_asWritten = (counts(true) >= counts(false));
+    }
+}
+
+bool MusicXmlInput::IsTieInTime(const musicxml::OpenTie &open, const musicxml::CloseTie &close, bool isExact) const
+{
+    const Fraction stopTime = close.m_note->GetScoreTimeOnset();
+    // A grace note takes no time, so it starts when the note it is tied to does
+    return isExact ? (open.m_endTime == stopTime) : (open.m_note->GetScoreTimeOnset() < stopTime);
+}
+
+void MusicXmlInput::MatchTies(bool isExact, bool matchLayers, bool isChosenReading)
 {
     // match open ties with close ties
     std::vector<musicxml::OpenTie>::iterator iter = m_tieStack.begin();
@@ -2200,12 +2239,9 @@ void MusicXmlInput::MatchTies(bool isExact, bool matchLayers)
         bool tieMatched = false;
         std::vector<musicxml::CloseTie>::iterator jter;
         for (jter = m_tieStopStack.begin(); jter != m_tieStopStack.end(); ++jter) {
-            const Fraction stopTime = jter->m_note->GetScoreTimeOnset();
-            // A grace note takes no time, so it starts when the note it is tied to does
-            const bool isInTime
-                = isExact ? (iter->m_endTime == stopTime) : (iter->m_note->GetScoreTimeOnset() < stopTime);
             // Match a tie stop to the same pitch or TAB position, with earliest end note.
-            if (isInTime && (iter->m_note != jter->m_note) && this->MatchTieNotes(iter->m_note, jter->m_note)
+            if (this->IsTieInTime(*iter, *jter, isExact) && (iter->m_note != jter->m_note)
+                && this->MatchTieNotes(iter->m_note, jter->m_note, iter->m_asWritten == isChosenReading)
                 && (!matchLayers || (iter->m_layerNum == jter->m_layerNum))) {
                 iter->m_tie->SetEndid("#" + jter->m_note->GetID());
                 tieMatched = true;
@@ -4749,7 +4785,8 @@ void MusicXmlInput::ReadMusicXmlTies(
             continue;
         }
         else if (tieType == "stop") { // Match the most recent open tie or defer matching.
-            if (!m_tieStack.empty() && this->MatchTieNotes(m_tieStack.back().m_note, note)
+            if (!m_tieStack.empty() && this->MatchTieNotes(m_tieStack.back().m_note, note, true)
+                && this->MatchTieNotes(m_tieStack.back().m_note, note, false)
                 && (m_tieStack.back().m_layerNum == layer->GetN())
                 && (m_tieStack.back().m_endTime >= note->GetScoreTimeOnset())) {
                 m_tieStack.back().m_tie->SetEndid("#" + note->GetID());
