@@ -9,7 +9,9 @@
 
 //----------------------------------------------------------------------------
 
+#include <bit>
 #include <cassert>
+#include <cmath>
 #include <numeric>
 #include <regex>
 #include <sstream>
@@ -584,25 +586,58 @@ void MusicXmlInput::FillSpace(Layer *layer, int dur, bool withClefs, int offset)
         }
     }
 
-    std::string durStr;
-    while (dur > 0) {
-        double quarters = (double)dur / (double)m_ppq;
-        quarters = pow(2, floor(log(quarters) / log(2)));
-        // limit space for now
-        if (quarters > 2) quarters = 2;
-        durStr = std::to_string(int(4 / quarters));
+    if ((dur <= 0) || (m_ppq <= 0)) return;
+    // The durations of tuplets in the file can be rounded, so a gap shorter than a 256th is no real one
+    if (dur < m_ppq / 64.0) return;
 
-        Space *space = new Space();
-        space->SetDur(space->AttDurationLog::StrToDuration(durStr));
-        space->SetDurPpq(m_ppq * quarters);
+    auto add = [this, layer](LayerElement *element) {
         if (m_elementStackMap.at(layer).empty()) {
-            layer->AddChild(space);
+            layer->AddChild(element);
         }
         else {
-            m_elementStackMap.at(layer).back()->AddChild(space);
+            m_elementStackMap.at(layer).back()->AddChild(element);
         }
-        dur -= m_ppq * quarters;
-        offset += m_ppq * quarters;
+    };
+
+    // The gap in quarters, as a fraction. A 1024th is the shortest duration that can be written.
+    const double quarters = (double)dur / (double)m_ppq;
+    int numerator = std::lround(quarters * 256);
+    int denominator = 256;
+    if (std::abs(quarters - numerator / 256.0) > 0.00001) {
+        // Look for the simplest fraction, because this one can be rounded, too
+        denominator = 0;
+        do {
+            ++denominator;
+            numerator = std::lround(quarters * denominator);
+        } while (std::abs(quarters - (double)numerator / denominator) > 0.0025);
+    }
+
+    if (!std::has_single_bit((unsigned int)denominator)) {
+        // No sum of durations fills the gap, so stretch a quarter to its length
+        Tuplet *tuplet = new Tuplet();
+        tuplet->SetNum(denominator);
+        tuplet->SetNumbase(numerator);
+        tuplet->SetNumVisible(BOOLEAN_false);
+        tuplet->SetBracketVisible(BOOLEAN_false);
+        add(tuplet);
+        Space *space = new Space();
+        space->SetDur(DURATION_4);
+        space->SetDurPpq(m_ppq);
+        tuplet->AddChild(space);
+        m_layerTimes[layer].emplace(offset + dur, tuplet);
+        return;
+    }
+
+    int unitsLeft = numerator * (256 / denominator);
+    while (unitsLeft > 0) {
+        // The longest duration that fits, but limit it to a half for now
+        const int units = std::min(std::bit_floor((unsigned int)unitsLeft), 512u);
+        Space *space = new Space();
+        space->SetDur(space->AttDurationLog::StrToDuration(std::to_string(1024 / units)));
+        space->SetDurPpq(m_ppq * units / 256);
+        add(space);
+        unitsLeft -= units;
+        offset += m_ppq * units / 256;
         m_layerTimes[layer].emplace(offset, space);
     }
 }
