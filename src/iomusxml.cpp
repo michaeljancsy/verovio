@@ -600,7 +600,15 @@ void MusicXmlInput::FillSpace(Layer *layer, int dur, bool withClefs, int offset)
     };
 
     // The gap in quarters, as a fraction. A 1024th is the shortest duration that can be written.
-    const double quarters = (double)dur / (double)m_ppq;
+    double quarters = (double)dur / (double)m_ppq;
+    // Within a tuplet, a written quarter does not last a quarter
+    const std::vector<LayerElement *> &stack = m_elementStackMap.at(layer);
+    const auto innermost = std::find_if(
+        stack.rbegin(), stack.rend(), [](const LayerElement *element) { return element->Is(TUPLET); });
+    if (innermost != stack.rend()) {
+        const Tuplet *tuplet = vrv_cast<const Tuplet *>(*innermost);
+        if (tuplet->HasNum() && tuplet->HasNumbase()) quarters = quarters * tuplet->GetNum() / tuplet->GetNumbase();
+    }
     int numerator = std::lround(quarters * 256);
     int denominator = 256;
     if (std::abs(quarters - numerator / 256.0) > 0.00001) {
