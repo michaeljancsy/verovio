@@ -381,6 +381,11 @@ private:
     void ReadMusicXmlPrint(pugi::xml_node, Section *section);
     void ReadMusicXmlSound(pugi::xml_node, Measure *measure, Section *section);
     bool ReadMusicXmlBeamsAndTuplets(const pugi::xml_node &node, Layer *layer, bool isChord);
+    /**
+     * Check for a tuplet that starts on a grace note but is not stopped in the measure. It would otherwise contain, and
+     * shorten, all the notes after it.
+     */
+    bool IsUnfinishedGraceTuplet(const pugi::xml_node &node, const pugi::xml_node &tupletStart) const;
     bool IsBeamCrossingTuplet(const pugi::xml_node &node) const;
     void ReadMusicXmlTupletStart(const pugi::xml_node &node, const pugi::xml_node &tupletStart, Layer *layer);
     void ReadMusicXmlBeamStart(const pugi::xml_node &node, const pugi::xml_node &beamStart, Layer *layer);
