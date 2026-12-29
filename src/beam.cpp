@@ -9,6 +9,7 @@
 
 //----------------------------------------------------------------------------
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <math.h>
@@ -17,6 +18,7 @@
 
 #include "artic.h"
 #include "btrem.h"
+#include "chord.h"
 #include "doc.h"
 #include "editorial.h"
 #include "ftrem.h"
@@ -74,6 +76,18 @@ const ArrayOfBeamElementCoords *BeamSegment::GetElementCoordRefs()
 {
     // this->GetList();
     return &m_beamElementCoordRefs;
+}
+
+bool BeamSegment::IsHidden() const
+{
+    return std::all_of(
+        m_beamElementCoordRefs.begin(), m_beamElementCoordRefs.end(), [](const BeamElementCoord *coord) {
+            const LayerElement *element = coord->m_element;
+            if (element->Is(CHORD)) return !vrv_cast<const Chord *>(element)->IsVisible();
+            if (element->Is(NOTE)) return !vrv_cast<const Note *>(element)->IsVisible();
+            // Hidden rests are spaces
+            return element->Is(SPACE);
+        });
 }
 
 void BeamSegment::ClearCoordRefs()
