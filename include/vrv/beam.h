@@ -53,6 +53,11 @@ public:
     const ArrayOfBeamElementCoords *GetElementCoordRefs();
 
     /**
+     * Return true if all notes and chords of the beam are hidden and it has no visible rest
+     */
+    bool IsHidden() const;
+
+    /**
      * Initializes the m_beamElementCoords vector objects.
      * This is called by Beam::FilterList
      */
