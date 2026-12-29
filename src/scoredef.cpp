@@ -579,6 +579,13 @@ void ScoreDef::SetRedrawFlags(int redrawFlags)
     this->Process(setStaffDefRedrawFlags);
 }
 
+void ScoreDef::ShowCurrentKeySigs()
+{
+    for (Object *object : this->FindAllDescendantsByType(STAFFDEF)) {
+        vrv_cast<StaffDef *>(object)->GetCurrentKeySig()->SetVisible(BOOLEAN_NONE);
+    }
+}
+
 void ScoreDef::SetDrawingWidth(int drawingWidth)
 {
     m_drawingWidth = drawingWidth;
