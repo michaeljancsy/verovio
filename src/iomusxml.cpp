@@ -10,6 +10,7 @@
 //----------------------------------------------------------------------------
 
 #include <cassert>
+#include <cmath>
 #include <numeric>
 #include <regex>
 #include <sstream>
@@ -584,26 +585,29 @@ void MusicXmlInput::FillSpace(Layer *layer, int dur, bool withClefs, int offset)
         }
     }
 
-    std::string durStr;
-    while (dur > 0) {
-        double quarters = (double)dur / (double)m_ppq;
-        quarters = pow(2, floor(log(quarters) / log(2)));
-        // limit space for now
-        if (quarters > 2) quarters = 2;
-        durStr = std::to_string(int(4 / quarters));
+    if (m_ppq <= 0) return;
+
+    // Count in 1024ths, the shortest duration that can be written, because a gap can have any length
+    const double unit = m_ppq / 256.0;
+    int unitsLeft = std::lround(dur / unit);
+    int unitsFilled = 0;
+    while (unitsLeft > 0) {
+        // The longest duration that fits, but limit it to a half for now
+        int units = 512;
+        while (units > unitsLeft) units /= 2;
 
         Space *space = new Space();
-        space->SetDur(space->AttDurationLog::StrToDuration(durStr));
-        space->SetDurPpq(m_ppq * quarters);
+        space->SetDur(space->AttDurationLog::StrToDuration(std::to_string(1024 / units)));
+        space->SetDurPpq(unit * units);
         if (m_elementStackMap.at(layer).empty()) {
             layer->AddChild(space);
         }
         else {
             m_elementStackMap.at(layer).back()->AddChild(space);
         }
-        dur -= m_ppq * quarters;
-        offset += m_ppq * quarters;
-        m_layerTimes[layer].emplace(offset, space);
+        unitsLeft -= units;
+        unitsFilled += units;
+        m_layerTimes[layer].emplace(offset + std::lround(unitsFilled * unit), space);
     }
 }
 
