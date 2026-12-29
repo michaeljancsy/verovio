@@ -379,6 +379,8 @@ private:
         pugi::xml_node, Measure *measure, const std::string &measureNum, const short int staffOffset, Section *section);
     void ReadMusicXmlFigures(pugi::xml_node, Measure *measure);
     void ReadMusicXmlForward(pugi::xml_node, Measure *measure, const std::string &measureNum);
+    /** Finds the octave shifts that apply to each note of the measure. */
+    void ReadMusicXmlOctaveShifts(pugi::xml_node measureNode, const short int staffOffset);
     void ReadMusicXmlHarmony(pugi::xml_node, Measure *measure);
     void ReadMusicXmlNote(pugi::xml_node, Measure *measure, const short int staffOffset, Section *section);
     void ReadMusicXmlPrint(pugi::xml_node, Section *section);
@@ -651,8 +653,10 @@ private:
 public:
     //
 private:
-    /* octave offset */
-    std::vector<int> m_octDis;
+    /* octave shift by staff @n, at the start of the measure */
+    std::map<int, int> m_octDis;
+    /* octave shifts by staff @n that apply to the notes of the measure */
+    std::map<pugi::xml_node, std::map<int, int>> m_noteOctDis;
     /* measure repeats */
     bool m_mRpt = false;
     /* measure repeats */
