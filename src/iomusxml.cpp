@@ -2152,7 +2152,14 @@ bool MusicXmlInput::ReadMusicXmlMeasure(
         this->MatchTies(isExact, true);
         this->MatchTies(isExact, false);
     }
+    // A tie goes to the same or the next measure, so give up the ones that are older
+    const int oldCount
+        = (int)std::erase_if(m_tieStack, [](const musicxml::OpenTie &openTie) { return openTie.m_isOld; });
+    if (oldCount > 0) {
+        LogWarning("MusicXML import: %d ties before measure %s have no end", oldCount, measure->GetN().c_str());
+    }
     for (musicxml::OpenTie &openTie : m_tieStack) {
+        openTie.m_isOld = true;
         openTie.m_note->SetScoreTimeOnset(-1); // make scoreTimeOnset small for next measure
         openTie.m_endTime = (openTie.m_endTime >= m_durTotal) ? 0 : -1;
     }
