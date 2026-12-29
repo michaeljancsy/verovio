@@ -2073,8 +2073,6 @@ void MusicXmlInput::MatchTies()
 
 void MusicXmlInput::MatchTies(bool isExact, bool canShareStop)
 {
-    // Durations in the file can be rounded, so let a stop come a little before the end of the start note
-    const Fraction rounding(m_ppq, 16);
     for (const bool matchLayers : { true, false }) {
         // Match the most recent open ties first
         for (int i = (int)m_tieStack.size() - 1; i >= 0; --i) {
@@ -2083,8 +2081,7 @@ void MusicXmlInput::MatchTies(bool isExact, bool canShareStop)
             for (musicxml::CloseTie &closeTie : m_tieStopStack) {
                 const Fraction stopTime = closeTie.m_note->GetScoreTimeOnset();
                 const bool isLater = openTie.m_isOld || (openTie.m_note->GetScoreTimeOnset() < stopTime);
-                const bool isInTime = isExact ? (openTie.m_endTime == stopTime)
-                                              : (isLater && (openTie.m_endTime <= stopTime + rounding));
+                const bool isInTime = isExact ? (openTie.m_endTime == stopTime) : isLater;
                 if (!isInTime || (openTie.m_note == closeTie.m_note)) continue;
                 if (closeTie.m_isMatched && !canShareStop) continue;
                 if (matchLayers && (openTie.m_staffAndLayer != closeTie.m_staffAndLayer)) continue;
