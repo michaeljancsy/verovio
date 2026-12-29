@@ -12,7 +12,7 @@
 #include <bit>
 #include <cassert>
 #include <cmath>
-#include <numeric>
+#include <limits>
 #include <numeric>
 #include <regex>
 #include <sstream>
@@ -234,11 +234,9 @@ void MusicXmlInput::ProcessClefChangeQueue(Section *section)
                 this->AddClefs(currentMeasure, clefChange);
             }
             else {
-                // For previous measure we need to make sure that clef is set at the end, so pass high duration value
-                // (since it won't matter there) and set measureCount to -1, since it doesn't matter as well
-                int steps = 1;
-                for (int &num : m_meterCount) steps += num;
-                const int endDuration = 4 * m_ppq * steps / m_meterUnit;
+                // For previous measure we need to make sure that clef is set at the end, so pass the highest duration
+                // value and set measureCount to -1, since it doesn't matter
+                const int endDuration = std::numeric_limits<int>::max();
                 musicxml::ClefChange previousClefChange(
                     -1, previousStaff, previousLayer, clefChange.m_clef, endDuration, false);
                 this->AddClefs(previousMeasure, previousClefChange);
