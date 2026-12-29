@@ -2256,26 +2256,37 @@ void MusicXmlInput::MatchTies(bool isExact, bool matchLayers, bool isChosenReadi
 
 void MusicXmlInput::MatchTiesToNextNotes(const Measure *measure)
 {
-    // Some files mark only the start of a tie. It ends on the same note directly after, but not on a grace note.
+    // Some files mark only the start of a tie. It ends on the same note directly after, unless there is a grace
+    // note on the same key in between.
     // Hidden notes are left out, because their ties would be seen without them.
     if (m_tieStack.empty()) return;
     const ListOfConstObjects notes = measure->FindAllDescendantsByType(NOTE);
     std::vector<musicxml::OpenTie>::iterator iter = m_tieStack.begin();
     while (iter != m_tieStack.end()) {
         const int staffN = iter->m_note->GetAncestorStaff()->GetN();
+        bool isAfterStart = false;
         const Note *nextNote = NULL; // on the same staff, if possible in the same voice
         for (const Object *object : notes) {
             if (iter->m_note->GetVisible() == BOOLEAN_false) break;
             const Note *note = vrv_cast<const Note *>(object);
-            if ((note == iter->m_note) || note->IsGraceNote() || (note->GetVisible() == BOOLEAN_false)
-                || (note->GetScoreTimeOnset() != iter->m_endTime)
+            if (note == iter->m_note) {
+                isAfterStart = true;
+                continue;
+            }
+            if ((note->GetVisible() == BOOLEAN_false) || (note->GetScoreTimeOnset() != iter->m_endTime)
                 || !this->MatchTieNotes(iter->m_note, note, true) || !this->MatchTieNotes(iter->m_note, note, false)) {
                 continue;
             }
             if (note->GetAncestorStaff()->GetN() != staffN) {
+                if (note->IsGraceNote()) continue;
                 // On the other staff it can be a coincidence, so a marked stop goes first
                 if (!iter->m_otherStaffNote) iter->m_otherStaffNote = note;
                 continue;
+            }
+            if (note->IsGraceNote()) {
+                if (iter->m_note->IsGraceNote() && !isAfterStart) continue;
+                nextNote = NULL;
+                break;
             }
             const Layer *layer = vrv_cast<const Layer *>(note->GetFirstAncestor(LAYER));
             const bool isSameVoice = (layer->GetN() == iter->m_layerNum);
