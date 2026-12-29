@@ -539,7 +539,7 @@ private:
      * @name Helper methods for filling in space elements
      */
     ///@{
-    void FillSpace(Layer *layer, int dur, bool withClefs = false, int processed = 0);
+    void FillSpace(Layer *layer, int dur, bool withClefs = false, int offset = 0);
     // The length of a gap in quarters
     static std::pair<int, int> GetGapFraction(int dur, int quarterDur);
     ///@}
