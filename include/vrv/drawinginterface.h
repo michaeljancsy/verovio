@@ -135,14 +135,18 @@ public:
      */
     void InitGraceStemDir(bool graceGrp);
 
-    bool IsHorizontal() const;
+    /**
+     * Checks whether the beam should be horizontal, based on the coordinates of the elements on the same system. The
+     * positions of notes on other systems must not be compared with them
+     */
+    bool IsHorizontal(const ArrayOfBeamElementCoords &coords) const;
 
-    bool IsRepeatedPattern() const;
+    bool IsRepeatedPattern(const ArrayOfBeamElementCoords &coords) const;
 
     /**
      * Checks whether difference between highest and lowest notes of the beam is just one step
      */
-    bool HasOneStepHeight() const;
+    bool HasOneStepHeight(const ArrayOfBeamElementCoords &coords) const;
 
     /**
      * Get total beam width with regards to the shortest duration of the beam (counting both beams and whitespace
