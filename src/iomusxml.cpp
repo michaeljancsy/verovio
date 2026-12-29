@@ -272,8 +272,16 @@ void MusicXmlInput::AddClefs(Measure *measure, const musicxml::ClefChange &clefC
                 if (mSpace && parentLayer) {
                     parentLayer->DeleteChild(mSpace);
                     m_elementStackMap[parentLayer] = {};
+                    m_layerTimes[parentLayer].clear();
                     this->FillSpace(parentLayer, clefChange.m_scoreOnset);
-                    parentLayer->AddChild(clefChange.m_clef);
+                    if (m_layerTimes[parentLayer].empty()) {
+                        parentLayer->AddChild(clefChange.m_clef);
+                    }
+                    else {
+                        // The other layers of the staff need the clef too
+                        this->InsertClefToLayer(
+                            clefChange.m_staff, parentLayer, clefChange.m_clef, clefChange.m_scoreOnset);
+                    }
                 }
             }
             else {
