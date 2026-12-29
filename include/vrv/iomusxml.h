@@ -389,6 +389,10 @@ private:
      */
     bool IsUnfinishedGraceTuplet(const pugi::xml_node &node, const pugi::xml_node &tupletStart) const;
     bool IsBeamCrossingTuplet(const pugi::xml_node &node) const;
+    /**
+     * Check if the primary beam starting at the node goes on after the barline and has an end there.
+     */
+    bool IsBeamEndingInLaterMeasure(const pugi::xml_node &node) const;
     void ReadMusicXmlTupletStart(const pugi::xml_node &node, const pugi::xml_node &tupletStart, Layer *layer);
     void ReadMusicXmlBeamStart(const pugi::xml_node &node, const pugi::xml_node &beamStart, Layer *layer);
     void ReadMusicXMLMeterSig(const pugi::xml_node &node, Object *parent);
