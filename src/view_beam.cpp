@@ -147,6 +147,9 @@ void View::DrawFTremSegment(DeviceContext *dc, Staff *staff, FTrem *fTrem)
     BeamElementCoord *firstElement = beamElementCoords->at(0);
     BeamElementCoord *secondElement = beamElementCoords->at(1);
 
+    // Do not draw the tremolo if both its notes are hidden
+    if (!m_doc->GetOptions()->m_showHidden.GetValue() && fTrem->m_beamSegment.IsHidden()) return;
+
     // We look only at the first one for the duration since both are expected to be the same
     AttDurationLog *durationElement = dynamic_cast<AttDurationLog *>(firstElement->m_element);
     if (!durationElement) return;
@@ -240,6 +243,9 @@ void View::DrawBeamSegment(
     int i;
 
     const ArrayOfBeamElementCoords *beamElementCoords = beamSegment->GetElementCoordRefs();
+
+    // Do not draw the beam if all its notes are hidden
+    if (!m_doc->GetOptions()->m_showHidden.GetValue() && beamSegment->IsHidden()) return;
 
     int elementCount = (int)beamElementCoords->size();
     int last = elementCount - 1;

@@ -1776,6 +1776,17 @@ void View::DrawStem(DeviceContext *dc, LayerElement *element, Layer *layer, Staf
     // Do not draw virtual (e.g., whole note) stems
     if (stem->IsVirtual()) return;
 
+    // Do not draw the stem of a chord if all its notes are hidden, unless it holds a beam that is drawn
+    const Chord *chord = dynamic_cast<const Chord *>(stem->GetParent());
+    if (chord && !chord->IsVisible() && !m_doc->GetOptions()->m_showHidden.GetValue()) {
+        const Beam *beam = chord->GetAncestorBeam();
+        const FTrem *fTrem = chord->GetAncestorFTrem();
+        // A beam with a tremolo in it is not drawn, only the tremolo is
+        const BeamSegment *segment = fTrem ? &fTrem->m_beamSegment : (beam ? &beam->m_beamSegment : NULL);
+        // The stem always stays in a beamSpan, because the chord does not know which one it is in
+        if ((!segment || segment->IsHidden()) && !chord->GetIsInBeamSpan()) return;
+    }
+
     dc->StartGraphic(element, "", element->GetID());
 
     int x = stem->GetDrawingX();
