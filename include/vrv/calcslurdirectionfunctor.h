@@ -45,6 +45,12 @@ public:
 protected:
     //
 private:
+    // Determine the side free of other layers for a slur that starts where its layer is alone but meets others later
+    curvature_CURVEDIR GetCurveDirectionAwayFromOtherLayers(const Slur *slur, const System *system) const;
+    // Collect the visible notes of all layers on the staves of the slur, from its start to its end
+    ListOfConstObjects CollectVisibleNotes(const Slur *slur, const System *system) const;
+    // Get the direction of the stem that is drawn
+    data_STEMDIRECTION GetVisibleStemDir(const LayerElement *element) const;
     // Determine curve direction for the slurs that start at grace note
     curvature_CURVEDIR GetGraceCurveDirection(const Slur *slur) const;
     // Get preferred curve direction based on various conditions
