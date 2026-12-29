@@ -265,16 +265,18 @@ namespace musicxml {
     };
 
     struct OpenTie {
-        OpenTie(Tie *tie, Note *note, int layerNum)
+        OpenTie(Tie *tie, Note *note, int layerNum, const Fraction &endTime)
         {
             m_tie = tie;
             m_note = note;
             m_layerNum = layerNum;
+            m_endTime = endTime;
         }
 
         Tie *m_tie = NULL;
         Note *m_note = NULL;
         int m_layerNum = 0;
+        Fraction m_endTime; // where the note ends within the current measure, negative if it did before
     };
 
     struct CloseTie {
@@ -390,7 +392,8 @@ private:
     void ReadMusicXmlTupletStart(const pugi::xml_node &node, const pugi::xml_node &tupletStart, Layer *layer);
     void ReadMusicXmlBeamStart(const pugi::xml_node &node, const pugi::xml_node &beamStart, Layer *layer);
     void ReadMusicXMLMeterSig(const pugi::xml_node &node, Object *parent);
-    void ReadMusicXmlTies(const pugi::xml_node &node, Layer *layer, Note *note, Measure *measure);
+    void ReadMusicXmlTies(
+        const pugi::xml_node &node, Layer *layer, Note *note, Measure *measure, int duration);
     ///@}
 
     /**
@@ -510,14 +513,14 @@ private:
      * Slur starts and ends are matched based on its number.
      */
     ///@{
-    void OpenTie(Note *note, Tie *tie, int layerNum);
+    void OpenTie(Note *note, Tie *tie, int layerNum, const Fraction &endTime);
     void CloseTie(Note *note, int layerNum);
     void OpenSlur(Measure *measure, short int number, Slur *slur, curvature_CURVEDIR dir);
     void CloseSlur(Measure *measure, short int number, LayerElement *element, curvature_CURVEDIR dir);
     void CloseBeamSpan(Staff *staff, Layer *layer, LayerElement *element);
     // Close the beams that go on in another layer after a barline, once all layers of the measure are read
     void MatchBeamSpans(int measureCount);
-    void MatchTies(bool matchLayers);
+    void MatchTies(bool isExact, bool matchLayers);
     bool MatchTieNotes(const Note *start, const Note *end) const;
     ///@}
 
