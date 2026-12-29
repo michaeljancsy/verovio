@@ -13,6 +13,7 @@
 #include <cassert>
 #include <cmath>
 #include <numeric>
+#include <tuple>
 #include <numeric>
 #include <regex>
 #include <sstream>
@@ -631,8 +632,23 @@ void MusicXmlInput::FillSpace(Layer *layer, int dur, bool withClefs, int offset)
     // The gap in quarters. A 1024th is the shortest duration that can be written.
     const auto [num, denom] = GetGapFraction(dur, m_ppq);
 
-    if (!std::has_single_bit((unsigned int)denom)) {
-        // No sum of durations fills the gap, so stretch the longest one that fits to its length
+    // Within a tuplet, a written quarter does not last a quarter
+    int writtenNum = num;
+    int writtenDenom = denom;
+    const std::vector<LayerElement *> &stack = m_elementStackMap.at(layer);
+    const auto innermost = std::find_if(
+        stack.rbegin(), stack.rend(), [](const LayerElement *element) { return element->Is(TUPLET); });
+    if (innermost != stack.rend()) {
+        const Tuplet *tuplet = vrv_cast<const Tuplet *>(*innermost);
+        if (tuplet->HasNum() && tuplet->HasNumbase()) {
+            std::tie(writtenNum, writtenDenom)
+                = GetGapFraction(dur * tuplet->GetNum(), m_ppq * tuplet->GetNumbase());
+        }
+    }
+
+    if (!std::has_single_bit((unsigned int)writtenDenom)) {
+        // No sum of durations fills the gap, so stretch the longest one that fits to its length.
+        // Only the innermost tuplet changes a duration, so an outer one has no effect here.
         int units = 512;
         while ((units > 1) && (units * denom > num * 256)) units /= 2;
         const int divisor = std::gcd(units * denom, num * 256);
@@ -649,7 +665,7 @@ void MusicXmlInput::FillSpace(Layer *layer, int dur, bool withClefs, int offset)
         return;
     }
 
-    const int unitsTotal = num * (256 / denom);
+    const int unitsTotal = writtenNum * (256 / writtenDenom);
     int unitsLeft = unitsTotal;
     while (unitsLeft > 0) {
         // The longest duration that fits, but limit it to a half for now
