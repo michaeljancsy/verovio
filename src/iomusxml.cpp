@@ -238,7 +238,7 @@ void MusicXmlInput::ProcessClefChangeQueue(Section *section)
                 // value and set measureCount to -1, since it doesn't matter
                 const int endDuration = std::numeric_limits<int>::max();
                 musicxml::ClefChange previousClefChange(
-                    -1, previousStaff, previousLayer, clefChange.m_clef, endDuration, false);
+                    -1, previousStaff, previousLayer, clefChange.m_clef, endDuration, clefChange.m_ppq, false);
                 this->AddClefs(previousMeasure, previousClefChange);
             }
         }
@@ -266,15 +266,21 @@ void MusicXmlInput::AddClefs(Measure *measure, const musicxml::ClefChange &clefC
         else {
             // If staff doesn't have fitting layer for the clef but has layer with mSpace - this should be a case with
             // cross-staff clef. Remove mSpace in this case and add clef to it instead, filling space if required
-            Object *mSpace = clefChange.m_staff->FindDescendantByType(MSPACE);
-            if (mSpace) {
-                Layer *parentLayer = dynamic_cast<Layer *>(mSpace->GetParent());
-                if (mSpace && parentLayer) {
-                    parentLayer->DeleteChild(mSpace);
-                    m_elementStackMap[parentLayer] = {};
-                    this->FillSpace(parentLayer, clefChange.m_scoreOnset);
-                    parentLayer->AddChild(clefChange.m_clef);
+            ListOfObjects mSpaces = clefChange.m_staff->FindAllDescendantsByType(MSPACE);
+            if (!mSpaces.empty()) {
+                Layer *emptyLayer = NULL;
+                for (Object *mSpace : mSpaces) {
+                    Layer *layer = vrv_cast<Layer *>(mSpace->GetFirstAncestor(LAYER));
+                    assert(layer);
+                    mSpace->GetParent()->DeleteChild(mSpace);
+                    m_elementStackMap[layer] = {};
+                    m_layerTimes[layer].clear();
+                    m_layerEndTimes[layer] = 0;
+                    m_layerPpqs[layer] = clefChange.m_ppq;
+                    if (!emptyLayer) emptyLayer = layer;
                 }
+                // The other layers of the staff need the clef too
+                this->InsertClefToLayer(clefChange.m_staff, emptyLayer, clefChange.m_clef, clefChange.m_scoreOnset);
             }
             else {
                 Layer *firstLayer = vrv_cast<Layer *>(clefChange.m_staff->GetChild(0, LAYER));
@@ -316,7 +322,7 @@ void MusicXmlInput::InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, in
         }
 
         // In case scoreOnset is 0 - add clef before the first element
-        if (!scoreOnset) {
+        if (!scoreOnset && !m_layerTimes.at(otherLayer).empty()) {
             this->InsertClefIntoObject(start->second, clefToAdd, otherLayer, scoreOnset, false);
         }
         else {
@@ -325,7 +331,8 @@ void MusicXmlInput::InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, in
             if (start == m_layerTimes.at(otherLayer).end()) {
                 this->FillLayerBeforeClef(otherLayer, scoreOnset);
                 otherLayer->AddChild(clefToAdd);
-                m_layerTimes.at(otherLayer).emplace(std::prev(m_layerTimes.at(otherLayer).end())->first, clefToAdd);
+                std::multimap<int, LayerElement *> &times = m_layerTimes.at(otherLayer);
+                times.emplace(times.empty() ? scoreOnset : std::prev(times.end())->first, clefToAdd);
             }
             else {
                 // Always try to add clefs at the end of current duration, to honor their order in the musicxml
@@ -2219,7 +2226,7 @@ void MusicXmlInput::ReadMusicXmlAttributes(pugi::xml_node node, Section *section
         if (meiClef) {
             const bool afterBarline = clef.attribute("after-barline").as_bool();
             m_clefChangeQueue.push_back(musicxml::ClefChange(
-                m_measureCounts.at(measure), staff, m_currentLayer, meiClef, m_durTotal, afterBarline));
+                m_measureCounts.at(measure), staff, m_currentLayer, meiClef, m_durTotal, m_ppq, afterBarline));
             m_clefChanged++;
         }
     }
