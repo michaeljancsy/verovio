@@ -291,14 +291,20 @@ void MusicXmlInput::InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, in
     // Since AddClef handles #sameas clef only for the future layers, we need to check any previous existing layers for
     // the same staff to see if we need to insert #sameas clef to them.
     ListOfObjects staffLayers = staff->FindAllDescendantsByType(LAYER, false);
-    // The clef itself goes to a layer where something ends at its time, not into one with a longer note there
-    auto endsAtClef = [this, scoreOnset](Object *object) {
+    // The clef itself goes to the layer that continues first after its time, not into one with a longer note there
+    auto nextOnset = [this, scoreOnset](Object *object) {
         const auto times = m_layerTimes.find(vrv_cast<Layer *>(object));
-        return (times != m_layerTimes.end()) && times->second.contains(scoreOnset);
+        if (times == m_layerTimes.end()) return std::numeric_limits<int>::max();
+        const auto next = times->second.lower_bound(scoreOnset);
+        if (next != times->second.end()) return next->first;
+        // A layer that ends earlier is filled up to the clef
+        const auto layerEnd = m_layerEndTimes.find(times->first);
+        return (layerEnd == m_layerEndTimes.end()) ? scoreOnset : std::max(scoreOnset, layerEnd->second);
     };
-    if (scoreOnset && !endsAtClef(layer)) {
-        const auto better = std::find_if(staffLayers.begin(), staffLayers.end(), endsAtClef);
-        if (better != staffLayers.end()) layer = vrv_cast<Layer *>(*better);
+    if (scoreOnset && !staffLayers.empty()) {
+        const auto first = std::min_element(staffLayers.begin(), staffLayers.end(),
+            [&nextOnset](Object *object1, Object *object2) { return nextOnset(object1) < nextOnset(object2); });
+        if (nextOnset(*first) < nextOnset(layer)) layer = vrv_cast<Layer *>(*first);
     }
     for (const auto &listLayer : staffLayers) {
         Layer *otherLayer = vrv_cast<Layer *>(listLayer);
