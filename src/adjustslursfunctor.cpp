@@ -75,7 +75,7 @@ FunctorCode AdjustSlursFunctor::VisitStaffAlignment(StaffAlignment *staffAlignme
             slur->CalcSpannedElements(curve, true);
             this->AdjustSlur(unit, true);
             if ((this->CalcSteepness(curve) >= steepness)
-                || ((steepness <= 1.0) && this->RunsThroughOtherLayers(slur, unit))) {
+                || ((steepness <= 1.0) && this->RunsThroughOtherLayers(slur))) {
                 curve->UpdatePoints(BezierCurve(tallPoints[0], tallPoints[1], tallPoints[2], tallPoints[3]));
                 curve->SetRequestedStaffSpace(tallStaffSpace);
             }
@@ -163,7 +163,7 @@ double AdjustSlursFunctor::CalcSteepness(const FloatingCurvePositioner *curve) c
     return height / (points[3].x - points[0].x);
 }
 
-bool AdjustSlursFunctor::RunsThroughOtherLayers(Slur *slur, int unit) const
+bool AdjustSlursFunctor::RunsThroughOtherLayers(Slur *slur) const
 {
     // Collect the elements that the slur would have to avoid without shared notes
     slur->CalcSpannedElements(m_currentCurve);
@@ -172,13 +172,16 @@ bool AdjustSlursFunctor::RunsThroughOtherLayers(Slur *slur, int unit) const
     m_currentCurve->GetPoints(points);
     const ArrayOfCurveSpannedElements *spannedElements = m_currentCurve->GetSpannedElements();
     return std::any_of(spannedElements->begin(), spannedElements->end(), [&](const auto &spannedElement) {
+        // Contact is unavoidable with the elements at the start and at the end of the slur
         const BoundingBox *box = spannedElement->m_boundingBox;
-        const int left = box->GetSelfLeft();
-        const int right = box->GetSelfRight();
-        // Contact is unavoidable near the shared note
-        if ((left < points[0].x + 2 * unit) || (right > points[3].x - 2 * unit)) return false;
-        const int leftY = BoundingBox::CalcBezierAtPosition(points, left);
-        const int rightY = BoundingBox::CalcBezierAtPosition(points, right);
+        const LayerElement *element = dynamic_cast<const LayerElement *>(box);
+        if (!element) return false;
+        const Alignment *alignment = element->GetAlignment();
+        if ((alignment == slur->GetStart()->GetAlignment()) || (alignment == slur->GetEnd()->GetAlignment())) {
+            return false;
+        }
+        const int leftY = BoundingBox::CalcBezierAtPosition(points, box->GetSelfLeft());
+        const int rightY = BoundingBox::CalcBezierAtPosition(points, box->GetSelfRight());
         return (std::min(leftY, rightY) < box->GetSelfTop()) && (std::max(leftY, rightY) > box->GetSelfBottom());
     });
 }
