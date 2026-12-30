@@ -230,23 +230,51 @@ curvature_CURVEDIR CalcSlurDirectionFunctor::GetCurveDirectionAwayFromOtherLayer
         });
     };
 
+    // The stem of a note that both layers share shows on which side the other layer is, its pitch doesn't
+    auto isUnison = [&](const Note *note) {
+        return std::any_of(notes.begin(), notes.end(), [&](const Object *object) {
+            const Note *other = vrv_cast<const Note *>(object);
+            return isInSlurLayer(other) && (other->GetDiatonicPitch() == note->GetDiatonicPitch())
+                && (other->GetFirstAncestor(MEASURE) == note->GetFirstAncestor(MEASURE))
+                && (other->GetAlignment()->GetTime() == note->GetAlignment()->GetTime());
+        });
+    };
+
     // Compare the pitches of the layer of the slur with those of the other layers
     std::vector<int> slurPitches, otherPitches;
+    bool hasOtherAbove = false;
+    bool hasOtherBelow = false;
     for (const Object *object : notes) {
         const Note *note = vrv_cast<const Note *>(object);
         if (isInSlurLayer(note)) {
             slurPitches.push_back(note->GetDiatonicPitch());
         }
         else if (!isLikeChordTone(note) && soundsWithSlurLayer(note)) {
-            otherPitches.push_back(note->GetDiatonicPitch());
+            const data_STEMDIRECTION stemDir = isUnison(note) ? this->GetVisibleStemDir(note) : STEMDIRECTION_NONE;
+            if (stemDir == STEMDIRECTION_down) {
+                hasOtherBelow = true;
+            }
+            else if (stemDir == STEMDIRECTION_up) {
+                hasOtherAbove = true;
+            }
+            else {
+                otherPitches.push_back(note->GetDiatonicPitch());
+            }
         }
     }
-    if (slurPitches.empty() || otherPitches.empty()) return curvature_CURVEDIR_NONE;
+    if (slurPitches.empty()) return curvature_CURVEDIR_NONE;
     const auto [slurMin, slurMax] = std::minmax_element(slurPitches.begin(), slurPitches.end());
-    const auto [otherMin, otherMax] = std::minmax_element(otherPitches.begin(), otherPitches.end());
     // The layers can share the outermost pitch of the slur, but not all pitches
-    if ((*otherMin >= *slurMax) && (*otherMax > *slurMin)) return curvature_CURVEDIR_below;
-    if ((*otherMax <= *slurMin) && (*otherMin < *slurMax)) return curvature_CURVEDIR_above;
+    if (!otherPitches.empty()) {
+        const auto [otherMin, otherMax] = std::minmax_element(otherPitches.begin(), otherPitches.end());
+        const bool areAbove = (*otherMin >= *slurMax) && (*otherMax > *slurMin);
+        const bool areBelow = (*otherMax <= *slurMin) && (*otherMin < *slurMax);
+        if (!areAbove && !areBelow) return curvature_CURVEDIR_NONE;
+        hasOtherAbove = hasOtherAbove || areAbove;
+        hasOtherBelow = hasOtherBelow || areBelow;
+    }
+    if (hasOtherAbove && !hasOtherBelow) return curvature_CURVEDIR_below;
+    if (hasOtherBelow && !hasOtherAbove) return curvature_CURVEDIR_above;
     return curvature_CURVEDIR_NONE;
 }
 
