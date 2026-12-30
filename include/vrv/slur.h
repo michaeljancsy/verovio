@@ -146,7 +146,7 @@ public:
     /**
      * Recalculate the spanned elements of the curve positioner
      */
-    void CalcSpannedElements(FloatingCurvePositioner *curve);
+    void CalcSpannedElements(FloatingCurvePositioner *curve, bool allowSharedNotes = false);
 
     /**
      * Add curve positioner to articulations
@@ -194,7 +194,8 @@ private:
      */
     ///@{
     // Determine layer elements spanned by the slur
-    SpannedElements CollectSpannedElements(const Staff *staff, int xMin, int xMax) const;
+    SpannedElements CollectSpannedElements(
+        const Staff *staff, int xMin, int xMax, bool allowSharedNotes = false) const;
     // Filter and add layer elements spanned by the slur to the positioner
     void AddSpannedElements(
         FloatingCurvePositioner *curve, const SpannedElements &elements, Staff *staff, int xMin, int xMax);
