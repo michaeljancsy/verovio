@@ -86,7 +86,12 @@ private:
      * High level helper functions
      */
     ///@{
-    void AdjustSlur(int unit) const;
+    void AdjustSlur(int unit, bool allowSharedNotes = false) const;
+
+    /**
+     * Calculate the height of the control points relative to the width of the slur
+     */
+    double CalcSteepness(const FloatingCurvePositioner *curve) const;
 
     void AdjustOuterSlur(const ArrayOfFloatingCurvePositioners &innerCurves, int unit) const;
     ///@}

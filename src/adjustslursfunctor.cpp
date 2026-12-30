@@ -60,7 +60,24 @@ FunctorCode AdjustSlursFunctor::VisitStaffAlignment(StaffAlignment *staffAlignme
         if (!curve->HasContentBB()) continue;
         positioners.push_back(curve);
 
+        Point points[4];
+        curve->GetPoints(points);
         this->AdjustSlur(unit);
+
+        // If the slur gets too tall, try again and let it pass layers that only share a boundary note with it
+        const double steepness = this->CalcSteepness(curve);
+        if (steepness > 0.6) {
+            Point tallPoints[4];
+            curve->GetPoints(tallPoints);
+            const int tallStaffSpace = curve->GetRequestedStaffSpace();
+            curve->UpdatePoints(BezierCurve(points[0], points[1], points[2], points[3]));
+            slur->CalcSpannedElements(curve, true);
+            this->AdjustSlur(unit, true);
+            if (this->CalcSteepness(curve) >= steepness) {
+                curve->UpdatePoints(BezierCurve(tallPoints[0], tallPoints[1], tallPoints[2], tallPoints[3]));
+                curve->SetRequestedStaffSpace(tallStaffSpace);
+            }
+        }
 
         if (curve->IsCrossStaff()) {
             m_crossStaffSlurs = true;
@@ -133,7 +150,18 @@ FunctorCode AdjustSlursFunctor::VisitSystem(System *system)
     return FUNCTOR_SIBLINGS;
 }
 
-void AdjustSlursFunctor::AdjustSlur(int unit) const
+double AdjustSlursFunctor::CalcSteepness(const FloatingCurvePositioner *curve) const
+{
+    if (curve->GetDir() == curvature_CURVEDIR_mixed) return 0.0;
+
+    Point points[4];
+    curve->GetPoints(points);
+    if (points[3].x <= points[0].x) return 0.0;
+    const double height = std::abs((points[1].y + points[2].y) - (points[0].y + points[3].y)) / 2.0;
+    return height / (points[3].x - points[0].x);
+}
+
+void AdjustSlursFunctor::AdjustSlur(int unit, bool allowSharedNotes) const
 {
     assert(m_currentCurve);
     assert(m_currentSlur);
@@ -161,7 +189,7 @@ void AdjustSlursFunctor::AdjustSlur(int unit) const
         bezier.c2 = points[2];
         bezier.p2 = points[3];
         bezier.UpdateControlPointParams();
-        m_currentSlur->CalcSpannedElements(m_currentCurve);
+        m_currentSlur->CalcSpannedElements(m_currentCurve, allowSharedNotes);
         this->FilterSpannedElements(bezier, margin);
     }
     else {

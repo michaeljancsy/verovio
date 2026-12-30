@@ -185,7 +185,7 @@ const Staff *Slur::GetBoundaryCrossStaff() const
     }
 }
 
-void Slur::CalcSpannedElements(FloatingCurvePositioner *curve)
+void Slur::CalcSpannedElements(FloatingCurvePositioner *curve, bool allowSharedNotes)
 {
     Staff *staff = dynamic_cast<Staff *>(curve->GetObjectY());
     if (!staff) return;
@@ -197,11 +197,11 @@ void Slur::CalcSpannedElements(FloatingCurvePositioner *curve)
     const int x2 = points[3].x;
 
     // Collect, filter and store the spanned elements
-    const SpannedElements spannedElements = this->CollectSpannedElements(staff, x1, x2);
+    const SpannedElements spannedElements = this->CollectSpannedElements(staff, x1, x2, allowSharedNotes);
     this->AddSpannedElements(curve, spannedElements, staff, x1, x2);
 }
 
-SpannedElements Slur::CollectSpannedElements(const Staff *staff, int xMin, int xMax) const
+SpannedElements Slur::CollectSpannedElements(const Staff *staff, int xMin, int xMax, bool allowSharedNotes) const
 {
     // Decide whether we search the whole parent system or just one measure which is much faster
     const Object *container = this->IsSpanningMeasures() ? staff->GetFirstAncestor(SYSTEM) : this->GetStartMeasure();
@@ -282,11 +282,28 @@ SpannedElements Slur::CollectSpannedElements(const Staff *staff, int xMin, int x
             }
         }
 
+        // Voices can share a note at the start or end of the slur
+        std::set<std::pair<const Alignment *, int>> boundaryNotes;
+        for (const Object *object : notes) {
+            if (!allowSharedNotes) break;
+            const Note *note = vrv_cast<const Note *>(object);
+            const int layerN = note->GetOriginalLayerN();
+            if ((layerN < minLayerN) || (layerN > maxLayerN)) continue;
+            const Alignment *alignment = note->GetAlignment();
+            if ((alignment == this->GetStart()->GetAlignment()) || (alignment == this->GetEnd()->GetAlignment())) {
+                boundaryNotes.insert({ alignment, note->GetDiatonicPitch() });
+            }
+        }
+
         // Check if voices are separated
-        const bool layersAreSeparated = std::all_of(
-            notes.cbegin(), notes.cend(), [minLayerN, maxLayerN, minPitch, maxPitch](const Object *object) {
+        const bool layersAreSeparated = std::all_of(notes.cbegin(), notes.cend(),
+            [minLayerN, maxLayerN, minPitch, maxPitch, &boundaryNotes](const Object *object) {
                 const Note *note = vrv_cast<const Note *>(object);
                 const int layerN = note->GetOriginalLayerN();
+                if (boundaryNotes.contains({ note->GetAlignment(), note->GetDiatonicPitch() })) {
+                    if (layerN < minLayerN) return (note->GetDiatonicPitch() >= maxPitch);
+                    if (layerN > maxLayerN) return (note->GetDiatonicPitch() <= minPitch);
+                }
                 if (layerN < minLayerN) {
                     return (note->GetDiatonicPitch() > maxPitch);
                 }
