@@ -60,6 +60,10 @@ FunctorCode AdjustSlursFunctor::VisitStaffAlignment(StaffAlignment *staffAlignme
         if (!curve->HasContentBB()) continue;
         positioners.push_back(curve);
 
+        // With cross-staff slurs on the page, all slurs are adjusted a second time.
+        // Curves that were tried twice are final by then, unless they are cross-staff and start afresh.
+        if (m_retriedCurves.contains(curve) && !curve->IsCrossStaff()) continue;
+
         Point points[4];
         curve->GetPoints(points);
         this->AdjustSlur(unit);
@@ -69,6 +73,7 @@ FunctorCode AdjustSlursFunctor::VisitStaffAlignment(StaffAlignment *staffAlignme
         // any of the elements between the ends.
         const double steepness = this->CalcSteepness(curve);
         if (steepness > 0.6) {
+            m_retriedCurves.insert(curve);
             Point tallPoints[4];
             curve->GetPoints(tallPoints);
             const int tallStaffSpace = curve->GetRequestedStaffSpace();
@@ -81,8 +86,6 @@ FunctorCode AdjustSlursFunctor::VisitStaffAlignment(StaffAlignment *staffAlignme
                 curve->UpdatePoints(BezierCurve(tallPoints[0], tallPoints[1], tallPoints[2], tallPoints[3]));
                 curve->SetRequestedStaffSpace(tallStaffSpace);
             }
-            // The slurs can be adjusted a second time, so leave the elements that belong to the chosen curve
-            slur->CalcSpannedElements(curve, keepFlat);
         }
 
         if (curve->IsCrossStaff()) {
@@ -186,10 +189,8 @@ bool AdjustSlursFunctor::RunsThroughElements(Slur *slur) const
             && ((alignment == slur->GetStart()->GetAlignment()) || (alignment == slur->GetEnd()->GetAlignment()))) {
             return false;
         }
-        const int leftX = std::clamp(box->GetSelfLeft(), points[0].x, points[3].x);
-        const int rightX = std::clamp(box->GetSelfRight(), points[0].x, points[3].x);
-        const int leftY = BoundingBox::CalcBezierAtPosition(points, leftX);
-        const int rightY = BoundingBox::CalcBezierAtPosition(points, rightX);
+        const int leftY = BoundingBox::CalcBezierAtPosition(points, box->GetSelfLeft());
+        const int rightY = BoundingBox::CalcBezierAtPosition(points, box->GetSelfRight());
         return (std::min(leftY, rightY) < box->GetSelfTop()) && (std::max(leftY, rightY) > box->GetSelfBottom());
     });
 }
