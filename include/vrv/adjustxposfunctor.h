@@ -94,6 +94,11 @@ private:
      */
     std::pair<int, int> CalculateXPosOffset(LayerElement *layerElement);
 
+    /**
+     * Calculate how much further right the last barline of a system has to be for the ties to the next system
+     */
+    int CalcMissingRoomForTies(int drawingUnit) const;
+
 public:
     //
 private:

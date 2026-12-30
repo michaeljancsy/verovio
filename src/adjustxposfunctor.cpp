@@ -14,10 +14,17 @@
 #include "rest.h"
 #include "staff.h"
 #include "system.h"
+#include "tie.h"
 
 //----------------------------------------------------------------------------
 
 namespace vrv {
+
+// Other short ties are moved above or below their notes instead, see Tie::CalculateXPosition
+static bool TieNeedsRoom(const LayerElement *start, const LayerElement *end)
+{
+    return start->GetFirstAncestor(CHORD) || end->GetFirstAncestor(CHORD) || start->FindDescendantByType(FLAG);
+}
 
 //----------------------------------------------------------------------------
 // AdjustXPosFunctor
@@ -195,15 +202,20 @@ FunctorCode AdjustXPosFunctor::VisitLayerElement(LayerElement *layerElement)
         const int leftXPos = it->first->HasContentBB() ? it->first->GetContentRight() : it->first->GetDrawingX();
         const int rightXPos = it->second->HasContentBB() ? it->second->GetContentLeft() : it->second->GetDrawingX();
         const int currentTieLength = rightXPos - leftXPos - drawingUnit;
-        if ((currentTieLength < minTieLength)
-            && ((it->first->GetFirstAncestor(CHORD) != NULL) || (layerElement->GetFirstAncestor(CHORD) != NULL)
-                || (it->first->FindDescendantByType(FLAG) != NULL))) {
+        if ((currentTieLength < minTieLength) && TieNeedsRoom(it->first, it->second)) {
             const int adjust = minTieLength - currentTieLength;
             layerElement->GetAlignment()->SetXRel(layerElement->GetAlignment()->GetXRel() + adjust);
             // Also move the accumulated x shift and the minimum position for the next alignment accordingly
             m_cumulatedXShift += adjust;
             m_upcomingMinPos += adjust;
         }
+    }
+
+    if (layerElement == m_measure->GetRightBarLine()) {
+        const int adjust = this->CalcMissingRoomForTies(drawingUnit);
+        layerElement->GetAlignment()->SetXRel(layerElement->GetAlignment()->GetXRel() + adjust);
+        m_cumulatedXShift += adjust;
+        m_upcomingMinPos += adjust;
     }
 
     return FUNCTOR_SIBLINGS;
@@ -306,6 +318,27 @@ FunctorCode AdjustXPosFunctor::VisitMeasure(Measure *measure)
     }
 
     return FUNCTOR_SIBLINGS;
+}
+
+int AdjustXPosFunctor::CalcMissingRoomForTies(int drawingUnit) const
+{
+    if (!m_measure->IsLastInSystem()) return 0;
+
+    const BarLine *barLine = m_measure->GetRightBarLine();
+    const int barLineX = barLine->HasSelfBB() ? barLine->GetSelfLeft() : barLine->GetDrawingX();
+    const int minTieLength = m_doc->GetOptions()->m_tieMinLength.GetValue() * drawingUnit;
+
+    int missing = 0;
+    for (const Object *object : std::as_const(*m_measure).FindAllDescendantsByType(TIE)) {
+        const Tie *tie = vrv_cast<const Tie *>(object);
+        const LayerElement *start = tie->GetStart();
+        const LayerElement *end = tie->GetEnd();
+        if (!start || !end || (start->GetFirstAncestor(MEASURE) != m_measure)) continue;
+        if ((end->GetFirstAncestor(MEASURE) == m_measure) || !TieNeedsRoom(start, end)) continue;
+        const int startX = start->HasSelfBB() ? start->GetSelfRight() : start->GetDrawingX();
+        missing = std::max(missing, startX + drawingUnit + minTieLength - barLineX);
+    }
+    return missing;
 }
 
 FunctorCode AdjustXPosFunctor::VisitSystem(System *system)
