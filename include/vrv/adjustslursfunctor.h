@@ -8,6 +8,8 @@
 #ifndef __VRV_ADJUSTSLURSFUNCTOR_H__
 #define __VRV_ADJUSTSLURSFUNCTOR_H__
 
+#include <set>
+
 #include "functor.h"
 #include "slur.h"
 
@@ -180,6 +182,8 @@ public:
 private:
     // Indicates that there is at least one cross-staff slur
     bool m_crossStaffSlurs;
+    // The curves that were adjusted twice because they got too tall
+    std::set<const FloatingCurvePositioner *> m_retriedCurves;
     // The current slur
     Slur *m_currentSlur;
     // The curve positioner
