@@ -60,7 +60,33 @@ FunctorCode AdjustSlursFunctor::VisitStaffAlignment(StaffAlignment *staffAlignme
         if (!curve->HasContentBB()) continue;
         positioners.push_back(curve);
 
+        // With cross-staff slurs on the page, all slurs are adjusted a second time.
+        // Curves that were tried twice are final by then, unless they are cross-staff and start afresh.
+        if (m_retriedCurves.contains(curve) && !curve->IsCrossStaff()) continue;
+
+        Point points[4];
+        curve->GetPoints(points);
         this->AdjustSlur(unit);
+
+        // If the slur gets too tall, try again and let it pass layers that only share a boundary note with it.
+        // Unless the control points are further out than the slur is wide, the flatter curve must not run through
+        // any of the elements between the ends.
+        const double steepness = this->CalcSteepness(curve);
+        if (steepness > 0.6) {
+            m_retriedCurves.insert(curve);
+            Point tallPoints[4];
+            curve->GetPoints(tallPoints);
+            const int tallStaffSpace = curve->GetRequestedStaffSpace();
+            curve->UpdatePoints(BezierCurve(points[0], points[1], points[2], points[3]));
+            slur->CalcSpannedElements(curve, true);
+            this->AdjustSlur(unit, true);
+            const bool keepFlat = (this->CalcSteepness(curve) < steepness)
+                && ((steepness > 1.0) || !this->RunsThroughElements(slur));
+            if (!keepFlat) {
+                curve->UpdatePoints(BezierCurve(tallPoints[0], tallPoints[1], tallPoints[2], tallPoints[3]));
+                curve->SetRequestedStaffSpace(tallStaffSpace);
+            }
+        }
 
         if (curve->IsCrossStaff()) {
             m_crossStaffSlurs = true;
@@ -133,7 +159,43 @@ FunctorCode AdjustSlursFunctor::VisitSystem(System *system)
     return FUNCTOR_SIBLINGS;
 }
 
-void AdjustSlursFunctor::AdjustSlur(int unit) const
+double AdjustSlursFunctor::CalcSteepness(const FloatingCurvePositioner *curve) const
+{
+    if (curve->GetDir() == curvature_CURVEDIR_mixed) return 0.0;
+
+    Point points[4];
+    curve->GetPoints(points);
+    if (points[3].x <= points[0].x) return 0.0;
+    const double height = std::abs((points[1].y + points[2].y) - (points[0].y + points[3].y)) / 2.0;
+    return height / (points[3].x - points[0].x);
+}
+
+bool AdjustSlursFunctor::RunsThroughElements(Slur *slur) const
+{
+    // Collect the elements that the slur would have to avoid without shared notes
+    slur->CalcSpannedElements(m_currentCurve);
+
+    Point points[4];
+    m_currentCurve->GetPoints(points);
+    const ArrayOfCurveSpannedElements *spannedElements = m_currentCurve->GetSpannedElements();
+    return std::any_of(spannedElements->begin(), spannedElements->end(), [&](const auto &spannedElement) {
+        // Contact is unavoidable with the elements at the start and at the end of the slur
+        const BoundingBox *box = spannedElement->m_boundingBox;
+        const LayerElement *element = dynamic_cast<const LayerElement *>(box);
+        if (!element) return false;
+        const Alignment *alignment = element->GetAlignment();
+        // Tuplet brackets and numbers are aligned with the first note, but lie further along the slur
+        if (!element->IsAnyOf(std::array{ TUPLET_BRACKET, TUPLET_NUM })
+            && ((alignment == slur->GetStart()->GetAlignment()) || (alignment == slur->GetEnd()->GetAlignment()))) {
+            return false;
+        }
+        const int leftY = BoundingBox::CalcBezierAtPosition(points, box->GetSelfLeft());
+        const int rightY = BoundingBox::CalcBezierAtPosition(points, box->GetSelfRight());
+        return (std::min(leftY, rightY) < box->GetSelfTop()) && (std::max(leftY, rightY) > box->GetSelfBottom());
+    });
+}
+
+void AdjustSlursFunctor::AdjustSlur(int unit, bool allowSharedNotes) const
 {
     assert(m_currentCurve);
     assert(m_currentSlur);
@@ -161,7 +223,7 @@ void AdjustSlursFunctor::AdjustSlur(int unit) const
         bezier.c2 = points[2];
         bezier.p2 = points[3];
         bezier.UpdateControlPointParams();
-        m_currentSlur->CalcSpannedElements(m_currentCurve);
+        m_currentSlur->CalcSpannedElements(m_currentCurve, allowSharedNotes);
         this->FilterSpannedElements(bezier, margin);
     }
     else {

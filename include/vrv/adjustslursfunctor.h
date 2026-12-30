@@ -8,6 +8,8 @@
 #ifndef __VRV_ADJUSTSLURSFUNCTOR_H__
 #define __VRV_ADJUSTSLURSFUNCTOR_H__
 
+#include <set>
+
 #include "functor.h"
 #include "slur.h"
 
@@ -86,7 +88,18 @@ private:
      * High level helper functions
      */
     ///@{
-    void AdjustSlur(int unit) const;
+    void AdjustSlur(int unit, bool allowSharedNotes = false) const;
+
+    /**
+     * Calculate the height of the control points relative to the width of the slur
+     */
+    double CalcSteepness(const FloatingCurvePositioner *curve) const;
+
+    /**
+     * Check if the current curve runs through elements that it avoids when no shared notes are allowed
+     * Elements at its start and end don't count
+     */
+    bool RunsThroughElements(Slur *slur) const;
 
     void AdjustOuterSlur(const ArrayOfFloatingCurvePositioners &innerCurves, int unit) const;
     ///@}
@@ -169,6 +182,8 @@ public:
 private:
     // Indicates that there is at least one cross-staff slur
     bool m_crossStaffSlurs;
+    // The curves that were adjusted twice because they got too tall
+    std::set<const FloatingCurvePositioner *> m_retriedCurves;
     // The current slur
     Slur *m_currentSlur;
     // The curve positioner
