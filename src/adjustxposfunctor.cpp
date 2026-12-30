@@ -211,13 +211,6 @@ FunctorCode AdjustXPosFunctor::VisitLayerElement(LayerElement *layerElement)
         }
     }
 
-    if (layerElement == m_measure->GetRightBarLine()) {
-        const int adjust = this->CalcMissingRoomForTies(drawingUnit);
-        layerElement->GetAlignment()->SetXRel(layerElement->GetAlignment()->GetXRel() + adjust);
-        m_cumulatedXShift += adjust;
-        m_upcomingMinPos += adjust;
-    }
-
     return FUNCTOR_SIBLINGS;
 }
 
@@ -317,28 +310,30 @@ FunctorCode AdjustXPosFunctor::VisitMeasure(Measure *measure)
         measure->m_measureAligner.AdjustProportionally(boundaries);
     }
 
+    if (measure->IsLastInSystem()) this->AdjustTiesToNextSystem(measure);
+
     return FUNCTOR_SIBLINGS;
 }
 
-int AdjustXPosFunctor::CalcMissingRoomForTies(int drawingUnit) const
+void AdjustXPosFunctor::AdjustTiesToNextSystem(Measure *measure)
 {
-    if (!m_measure->IsLastInSystem()) return 0;
+    for (Object *object : measure->FindAllDescendantsByType(TIE)) {
+        Tie *tie = vrv_cast<Tie *>(object);
+        LayerElement *start = tie->GetStart();
+        LayerElement *end = tie->GetEnd();
+        if (!start || !end || (start->GetFirstAncestor(MEASURE) != measure)) continue;
+        if ((end->GetFirstAncestor(MEASURE) == measure) || !TieNeedsRoom(start, end)) continue;
 
-    const BarLine *barLine = m_measure->GetRightBarLine();
-    const int barLineX = barLine->HasSelfBB() ? barLine->GetSelfLeft() : barLine->GetDrawingX();
-    const int minTieLength = m_doc->GetOptions()->m_tieMinLength.GetValue() * drawingUnit;
-
-    int missing = 0;
-    for (const Object *object : std::as_const(*m_measure).FindAllDescendantsByType(TIE)) {
-        const Tie *tie = vrv_cast<const Tie *>(object);
-        const LayerElement *start = tie->GetStart();
-        const LayerElement *end = tie->GetEnd();
-        if (!start || !end || (start->GetFirstAncestor(MEASURE) != m_measure)) continue;
-        if ((end->GetFirstAncestor(MEASURE) == m_measure) || !TieNeedsRoom(start, end)) continue;
+        const int unit = m_doc->GetDrawingUnit(start->GetAncestorStaff()->m_drawingStaffSize);
+        const int minDistance = (1 + m_doc->GetOptions()->m_tieMinLength.GetValue()) * unit;
         const int startX = start->HasSelfBB() ? start->GetSelfRight() : start->GetDrawingX();
-        missing = std::max(missing, startX + drawingUnit + minTieLength - barLineX);
+        const int distance = measure->GetDrawingX() + measure->GetRightBarLineLeft() - startX;
+        if (distance < minDistance) {
+            ArrayOfAdjustmentTuples boundaries{ std::make_tuple(start->GetAlignment(),
+                measure->GetRightBarLine()->GetAlignment(), minDistance - distance) };
+            measure->m_measureAligner.AdjustProportionally(boundaries);
+        }
     }
-    return missing;
 }
 
 FunctorCode AdjustXPosFunctor::VisitSystem(System *system)
