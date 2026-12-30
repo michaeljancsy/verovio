@@ -64,7 +64,8 @@ FunctorCode AdjustSlursFunctor::VisitStaffAlignment(StaffAlignment *staffAlignme
         curve->GetPoints(points);
         this->AdjustSlur(unit);
 
-        // If the slur gets too tall, try again and let it pass layers that only share a boundary note with it
+        // If the slur gets too tall, try again and let it pass layers that only share a boundary note with it.
+        // Unless the slur is taller than wide, the flatter curve must not run through any of their elements.
         const double steepness = this->CalcSteepness(curve);
         if (steepness > 0.6) {
             Point tallPoints[4];
@@ -73,7 +74,8 @@ FunctorCode AdjustSlursFunctor::VisitStaffAlignment(StaffAlignment *staffAlignme
             curve->UpdatePoints(BezierCurve(points[0], points[1], points[2], points[3]));
             slur->CalcSpannedElements(curve, true);
             this->AdjustSlur(unit, true);
-            if (this->CalcSteepness(curve) >= steepness) {
+            if ((this->CalcSteepness(curve) >= steepness)
+                || ((steepness <= 1.0) && this->RunsThroughOtherLayers(slur, unit))) {
                 curve->UpdatePoints(BezierCurve(tallPoints[0], tallPoints[1], tallPoints[2], tallPoints[3]));
                 curve->SetRequestedStaffSpace(tallStaffSpace);
             }
@@ -159,6 +161,26 @@ double AdjustSlursFunctor::CalcSteepness(const FloatingCurvePositioner *curve) c
     if (points[3].x <= points[0].x) return 0.0;
     const double height = std::abs((points[1].y + points[2].y) - (points[0].y + points[3].y)) / 2.0;
     return height / (points[3].x - points[0].x);
+}
+
+bool AdjustSlursFunctor::RunsThroughOtherLayers(Slur *slur, int unit) const
+{
+    // Collect the elements that the slur would have to avoid without shared notes
+    slur->CalcSpannedElements(m_currentCurve);
+
+    Point points[4];
+    m_currentCurve->GetPoints(points);
+    const ArrayOfCurveSpannedElements *spannedElements = m_currentCurve->GetSpannedElements();
+    return std::any_of(spannedElements->begin(), spannedElements->end(), [&](const auto &spannedElement) {
+        const BoundingBox *box = spannedElement->m_boundingBox;
+        const int left = box->GetSelfLeft();
+        const int right = box->GetSelfRight();
+        // Contact is unavoidable near the shared note
+        if ((left < points[0].x + 2 * unit) || (right > points[3].x - 2 * unit)) return false;
+        const int leftY = BoundingBox::CalcBezierAtPosition(points, left);
+        const int rightY = BoundingBox::CalcBezierAtPosition(points, right);
+        return (std::min(leftY, rightY) < box->GetSelfTop()) && (std::max(leftY, rightY) > box->GetSelfBottom());
+    });
 }
 
 void AdjustSlursFunctor::AdjustSlur(int unit, bool allowSharedNotes) const
