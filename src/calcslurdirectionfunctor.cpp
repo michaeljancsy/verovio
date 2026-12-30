@@ -142,16 +142,13 @@ ListOfConstObjects CalcSlurDirectionFunctor::CollectVisibleNotes(const Slur *slu
     const Object *startMeasure = slur->GetStartMeasure();
     const Object *endMeasure = slur->GetEndMeasure();
 
-    ListOfConstObjects measures{ startMeasure };
-    if (startMeasure != endMeasure) {
-        measures.clear();
-        ClassIdComparison isMeasure(MEASURE);
-        FindAllBetweenFunctor findAllBetween(&isMeasure, &measures, startMeasure, endMeasure);
-        system->Process(findAllBetween, 1);
-    }
+    ListOfConstObjects measures;
+    ClassIdComparison isMeasure(MEASURE);
+    FindAllBetweenFunctor findAllBetween(&isMeasure, &measures, startMeasure, endMeasure);
+    system->Process(findAllBetween, 1);
 
-    const std::set<int> staffNs = { start->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN(),
-        end->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN() };
+    const std::set<int> staffNs
+        = { start->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN(), end->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN() };
     ListOfConstObjects notes;
     for (const Object *measure : measures) {
         for (const Object *object : measure->FindAllDescendantsByType(NOTE, false)) {
@@ -194,7 +191,6 @@ curvature_CURVEDIR CalcSlurDirectionFunctor::GetCurveDirectionAwayFromOtherLayer
     const auto [layer, layerElement] = slur->GetBoundaryLayer();
     if (!layer || (layer->GetDrawingStemDir(layerElement) != STEMDIRECTION_NONE)) return curvature_CURVEDIR_NONE;
 
-    const ListOfConstObjects notes = this->CollectVisibleNotes(slur, system);
     auto isInSlurLayer = [start, end](const Note *note) {
         auto isInLayerOf = [note](const LayerElement *element) {
             return (note->GetOriginalLayerN() == element->GetOriginalLayerN())
@@ -202,6 +198,12 @@ curvature_CURVEDIR CalcSlurDirectionFunctor::GetCurveDirectionAwayFromOtherLayer
         };
         return isInLayerOf(start) || isInLayerOf(end);
     };
+    std::vector<const Note *> slurNotes, otherNotes;
+    for (const Object *object : this->CollectVisibleNotes(slur, system)) {
+        const Note *note = vrv_cast<const Note *>(object);
+        (isInSlurLayer(note) ? slurNotes : otherNotes).push_back(note);
+    }
+    if (slurNotes.empty()) return curvature_CURVEDIR_NONE;
 
     // At the start and the end, a note without a stem of its own or with the same stem direction looks like a further
     // note of the same chord
@@ -219,59 +221,25 @@ curvature_CURVEDIR CalcSlurDirectionFunctor::GetCurveDirectionAwayFromOtherLayer
         const Chord *chord = note->IsChordTone();
         return chord ? chord->GetAlignmentDuration() : note->GetAlignmentDuration();
     };
-    auto soundsWithSlurLayer = [&](const Note *note) {
-        const Fraction time = note->GetAlignment()->GetTime();
-        return std::any_of(notes.begin(), notes.end(), [&](const Object *object) {
-            const Note *other = vrv_cast<const Note *>(object);
-            if (!isInSlurLayer(other)) return false;
-            if (other->GetFirstAncestor(MEASURE) != note->GetFirstAncestor(MEASURE)) return false;
-            const Fraction otherTime = other->GetAlignment()->GetTime();
-            return (time < otherTime + getDuration(other)) && (otherTime < time + getDuration(note));
-        });
+    auto soundTogether = [&](const Note *note1, const Note *note2) {
+        if (note1->GetFirstAncestor(MEASURE) != note2->GetFirstAncestor(MEASURE)) return false;
+        const Fraction time1 = note1->GetAlignment()->GetTime();
+        const Fraction time2 = note2->GetAlignment()->GetTime();
+        return (time1 < time2 + getDuration(note2)) && (time2 < time1 + getDuration(note1));
     };
 
-    // The stem of a note that both layers share shows on which side the other layer is, its pitch doesn't
-    auto isUnison = [&](const Note *note) {
-        return std::any_of(notes.begin(), notes.end(), [&](const Object *object) {
-            const Note *other = vrv_cast<const Note *>(object);
-            return isInSlurLayer(other) && (other->GetDiatonicPitch() == note->GetDiatonicPitch())
-                && (other->GetFirstAncestor(MEASURE) == note->GetFirstAncestor(MEASURE))
-                && (other->GetAlignment()->GetTime() == note->GetAlignment()->GetTime());
-        });
-    };
-
-    // Compare the pitches of the layer of the slur with those of the other layers
-    std::vector<int> slurPitches, otherPitches;
     bool hasOtherAbove = false;
     bool hasOtherBelow = false;
-    for (const Object *object : notes) {
-        const Note *note = vrv_cast<const Note *>(object);
-        if (isInSlurLayer(note)) {
-            slurPitches.push_back(note->GetDiatonicPitch());
+    for (const Note *other : otherNotes) {
+        if (isLikeChordTone(other)) continue;
+        for (const Note *note : slurNotes) {
+            if (!soundTogether(note, other)) continue;
+            const int interval = other->GetDiatonicPitch() - note->GetDiatonicPitch();
+            // The pitch of a shared note doesn't show on which side the other layer is, but its stem does
+            const data_STEMDIRECTION stemDir = (interval == 0) ? this->GetVisibleStemDir(other) : STEMDIRECTION_NONE;
+            hasOtherAbove = hasOtherAbove || (interval > 0) || (stemDir == STEMDIRECTION_up);
+            hasOtherBelow = hasOtherBelow || (interval < 0) || (stemDir == STEMDIRECTION_down);
         }
-        else if (!isLikeChordTone(note) && soundsWithSlurLayer(note)) {
-            const data_STEMDIRECTION stemDir = isUnison(note) ? this->GetVisibleStemDir(note) : STEMDIRECTION_NONE;
-            if (stemDir == STEMDIRECTION_down) {
-                hasOtherBelow = true;
-            }
-            else if (stemDir == STEMDIRECTION_up) {
-                hasOtherAbove = true;
-            }
-            else {
-                otherPitches.push_back(note->GetDiatonicPitch());
-            }
-        }
-    }
-    if (slurPitches.empty()) return curvature_CURVEDIR_NONE;
-    const auto [slurMin, slurMax] = std::minmax_element(slurPitches.begin(), slurPitches.end());
-    // The layers can share the outermost pitch of the slur, but not all pitches
-    if (!otherPitches.empty()) {
-        const auto [otherMin, otherMax] = std::minmax_element(otherPitches.begin(), otherPitches.end());
-        const bool areAbove = (*otherMin >= *slurMax) && (*otherMax > *slurMin);
-        const bool areBelow = (*otherMax <= *slurMin) && (*otherMin < *slurMax);
-        if (!areAbove && !areBelow) return curvature_CURVEDIR_NONE;
-        hasOtherAbove = hasOtherAbove || areAbove;
-        hasOtherBelow = hasOtherBelow || areBelow;
     }
     if (hasOtherAbove && !hasOtherBelow) return curvature_CURVEDIR_below;
     if (hasOtherBelow && !hasOtherAbove) return curvature_CURVEDIR_above;
