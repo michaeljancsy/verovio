@@ -322,6 +322,8 @@ void AdjustXPosFunctor::AdjustTiesToNextSystem(Measure *measure)
         LayerElement *start = tie->GetStart();
         LayerElement *end = tie->GetEnd();
         if (!start || !end || (start->GetFirstAncestor(MEASURE) != measure)) continue;
+        // The tie can start at a time or a barline
+        if (!start->GetFirstAncestor(STAFF)) continue;
         if ((end->GetFirstAncestor(MEASURE) == measure) || !TieNeedsRoom(start, end)) continue;
 
         const int unit = m_doc->GetDrawingUnit(start->GetAncestorStaff()->m_drawingStaffSize);
