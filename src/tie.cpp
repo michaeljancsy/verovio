@@ -268,6 +268,32 @@ bool Tie::CalculatePosition(const Doc *doc, const Staff *staff, int x1, int x2, 
     return true;
 }
 
+int Tie::CalculateXBesideChord(const Doc *doc, bool isStartPoint) const
+{
+    const Note *startNote = dynamic_cast<const Note *>(this->GetStart());
+    const Note *note = isStartPoint ? startNote : dynamic_cast<const Note *>(this->GetEnd());
+    const Chord *chord = note ? note->IsChordTone() : NULL;
+    if (!startNote || !chord) return VRV_UNSET;
+    // The same staff as in View::DrawTimeSpanningElement and Tie::CalculateXPosition
+    const Staff *staff = chord->GetAncestorStaff();
+    if (isStartPoint) {
+        const Measure *measure = vrv_cast<const Measure *>(startNote->GetFirstAncestor(MEASURE));
+        const std::vector<const Staff *> staves = this->GetTstampStaves(measure, this);
+        if (staves.empty()) return VRV_UNSET;
+        staff = staves.front();
+    }
+    if (!chord->HasAdjacentNotesInStaff(staff)) return VRV_UNSET;
+
+    const Chord *startChord = startNote->IsChordTone();
+    const Layer *layer = vrv_cast<const Layer *>(startNote->GetFirstAncestor(LAYER));
+    if (startNote->m_crossStaff) layer = startNote->m_crossLayer;
+    if (startChord && startChord->m_crossStaff) layer = startChord->m_crossLayer;
+    const curvature_CURVEDIR curveDir
+        = this->GetPreferredCurveDirection(layer, startNote, startChord, startNote->GetDrawingStemDir(), true);
+    const int x = note->GetDrawingX() + note->GetDrawingRadius(doc);
+    return this->CalculateAdjacentChordXOffset(doc, staff, chord, note, curveDir, x, isStartPoint);
+}
+
 int Tie::CalculateAdjacentChordXOffset(const Doc *doc, const Staff *staff, const Chord *parentChord, const Note *note,
     curvature_CURVEDIR drawingCurveDir, int initialX, bool isStartPoint) const
 {

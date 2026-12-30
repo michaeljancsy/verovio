@@ -310,12 +310,12 @@ FunctorCode AdjustXPosFunctor::VisitMeasure(Measure *measure)
         measure->m_measureAligner.AdjustProportionally(boundaries);
     }
 
-    if (measure->IsLastInSystem()) this->AdjustTiesToNextSystem(measure);
+    this->AdjustTies(measure);
 
     return FUNCTOR_SIBLINGS;
 }
 
-void AdjustXPosFunctor::AdjustTiesToNextSystem(Measure *measure)
+void AdjustXPosFunctor::AdjustTies(Measure *measure)
 {
     for (Object *object : measure->FindAllDescendantsByType(TIE)) {
         Tie *tie = vrv_cast<Tie *>(object);
@@ -323,16 +323,33 @@ void AdjustXPosFunctor::AdjustTiesToNextSystem(Measure *measure)
         LayerElement *end = tie->GetEnd();
         if (!start || !end || (start->GetFirstAncestor(MEASURE) != measure)) continue;
         // The tie can start at a time or a barline
-        if (!start->GetFirstAncestor(STAFF)) continue;
-        if ((end->GetFirstAncestor(MEASURE) == measure) || !TieNeedsRoom(start, end)) continue;
+        if (!start->GetFirstAncestor(STAFF) || !TieNeedsRoom(start, end) || !tie->IsOrdered()) continue;
 
         const int unit = m_doc->GetDrawingUnit(start->GetAncestorStaff()->m_drawingStaffSize);
-        const int minDistance = (1 + m_doc->GetOptions()->m_tieMinLength.GetValue()) * unit;
-        const int startX = start->HasSelfBB() ? start->GetSelfRight() : start->GetDrawingX();
-        const int distance = measure->GetDrawingX() + measure->GetRightBarLineLeft() - startX;
-        if (distance < minDistance) {
-            ArrayOfAdjustmentTuples boundaries{ std::make_tuple(start->GetAlignment(),
-                measure->GetRightBarLine()->GetAlignment(), minDistance - distance) };
+        const int minLength = m_doc->GetOptions()->m_tieMinLength.GetValue() * unit;
+        int startX = tie->CalculateXBesideChord(m_doc, true);
+        int endX = VRV_UNSET;
+        Alignment *endAlignment = NULL;
+        if (end->GetFirstAncestor(MEASURE) == measure) {
+            endX = tie->CalculateXBesideChord(m_doc, false);
+            // Room for the other ties has been made with their notes
+            if ((startX == VRV_UNSET) && (endX == VRV_UNSET)) continue;
+            if (start->IsGraceNote() || end->IsGraceNote()) continue;
+            if (endX == VRV_UNSET) endX = (end->HasSelfBB() ? end->GetSelfLeft() : end->GetDrawingX()) - unit / 2;
+            endAlignment = end->GetAlignment();
+        }
+        else {
+            if (!measure->IsLastInSystem()) continue;
+            endX = measure->GetDrawingX() + measure->GetRightBarLineLeft() - unit / 2;
+            endAlignment = measure->GetRightBarLine()->GetAlignment();
+        }
+        if (startX == VRV_UNSET) {
+            startX = (start->HasSelfBB() ? start->GetSelfRight() : start->GetDrawingX()) + unit / 2;
+        }
+
+        if (start->GetAlignment() && endAlignment && (endX - startX < minLength)) {
+            ArrayOfAdjustmentTuples boundaries{ std::make_tuple(
+                start->GetAlignment(), endAlignment, minLength - (endX - startX)) };
             measure->m_measureAligner.AdjustProportionally(boundaries);
         }
     }

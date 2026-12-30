@@ -76,6 +76,11 @@ public:
     int CalculateAdjacentChordXOffset(const Doc *doc, const Staff *staff, const Chord *parentChord, const Note *note,
         curvature_CURVEDIR drawingCurveDir, int initialX, bool isStartPoint) const;
 
+    /**
+     * The starting/ending point of the tie if it is in a chord with adjacent notes, or VRV_UNSET
+     */
+    int CalculateXBesideChord(const Doc *doc, bool isStartPoint) const;
+
     //----------//
     // Functors //
     //----------//

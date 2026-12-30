@@ -95,9 +95,9 @@ private:
     std::pair<int, int> CalculateXPosOffset(LayerElement *layerElement);
 
     /**
-     * Make room before the last barline of a system for the ties to the next system
+     * Make room for ties in chords with adjacent notes, and before the last barline of a system for ties to the next
      */
-    void AdjustTiesToNextSystem(Measure *measure);
+    void AdjustTies(Measure *measure);
 
 public:
     //
