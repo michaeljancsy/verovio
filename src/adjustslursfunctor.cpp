@@ -65,7 +65,8 @@ FunctorCode AdjustSlursFunctor::VisitStaffAlignment(StaffAlignment *staffAlignme
         this->AdjustSlur(unit);
 
         // If the slur gets too tall, try again and let it pass layers that only share a boundary note with it.
-        // Unless the slur is taller than wide, the flatter curve must not run through any of their elements.
+        // Unless the control points are further out than the slur is wide, the flatter curve must not run through
+        // any of the elements between the ends.
         const double steepness = this->CalcSteepness(curve);
         if (steepness > 0.6) {
             Point tallPoints[4];
@@ -74,11 +75,14 @@ FunctorCode AdjustSlursFunctor::VisitStaffAlignment(StaffAlignment *staffAlignme
             curve->UpdatePoints(BezierCurve(points[0], points[1], points[2], points[3]));
             slur->CalcSpannedElements(curve, true);
             this->AdjustSlur(unit, true);
-            if ((this->CalcSteepness(curve) >= steepness)
-                || ((steepness <= 1.0) && this->RunsThroughOtherLayers(slur))) {
+            const bool keepFlat = (this->CalcSteepness(curve) < steepness)
+                && ((steepness > 1.0) || !this->RunsThroughElements(slur));
+            if (!keepFlat) {
                 curve->UpdatePoints(BezierCurve(tallPoints[0], tallPoints[1], tallPoints[2], tallPoints[3]));
                 curve->SetRequestedStaffSpace(tallStaffSpace);
             }
+            // The slurs can be adjusted a second time, so leave the elements that belong to the chosen curve
+            slur->CalcSpannedElements(curve, keepFlat);
         }
 
         if (curve->IsCrossStaff()) {
@@ -163,7 +167,7 @@ double AdjustSlursFunctor::CalcSteepness(const FloatingCurvePositioner *curve) c
     return height / (points[3].x - points[0].x);
 }
 
-bool AdjustSlursFunctor::RunsThroughOtherLayers(Slur *slur) const
+bool AdjustSlursFunctor::RunsThroughElements(Slur *slur) const
 {
     // Collect the elements that the slur would have to avoid without shared notes
     slur->CalcSpannedElements(m_currentCurve);
@@ -177,11 +181,15 @@ bool AdjustSlursFunctor::RunsThroughOtherLayers(Slur *slur) const
         const LayerElement *element = dynamic_cast<const LayerElement *>(box);
         if (!element) return false;
         const Alignment *alignment = element->GetAlignment();
-        if ((alignment == slur->GetStart()->GetAlignment()) || (alignment == slur->GetEnd()->GetAlignment())) {
+        // Tuplet brackets and numbers are aligned with the first note, but lie further along the slur
+        if (!element->IsAnyOf(std::array{ TUPLET_BRACKET, TUPLET_NUM })
+            && ((alignment == slur->GetStart()->GetAlignment()) || (alignment == slur->GetEnd()->GetAlignment()))) {
             return false;
         }
-        const int leftY = BoundingBox::CalcBezierAtPosition(points, box->GetSelfLeft());
-        const int rightY = BoundingBox::CalcBezierAtPosition(points, box->GetSelfRight());
+        const int leftX = std::clamp(box->GetSelfLeft(), points[0].x, points[3].x);
+        const int rightX = std::clamp(box->GetSelfRight(), points[0].x, points[3].x);
+        const int leftY = BoundingBox::CalcBezierAtPosition(points, leftX);
+        const int rightY = BoundingBox::CalcBezierAtPosition(points, rightX);
         return (std::min(leftY, rightY) < box->GetSelfTop()) && (std::max(leftY, rightY) > box->GetSelfBottom());
     });
 }

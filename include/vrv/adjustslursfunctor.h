@@ -94,9 +94,10 @@ private:
     double CalcSteepness(const FloatingCurvePositioner *curve) const;
 
     /**
-     * Check if the current curve runs through elements of other layers, away from its endpoints
+     * Check if the current curve runs through elements that it avoids when no shared notes are allowed
+     * Elements at its start and end don't count
      */
-    bool RunsThroughOtherLayers(Slur *slur) const;
+    bool RunsThroughElements(Slur *slur) const;
 
     void AdjustOuterSlur(const ArrayOfFloatingCurvePositioners &innerCurves, int unit) const;
     ///@}
