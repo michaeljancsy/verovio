@@ -10,7 +10,6 @@
 //----------------------------------------------------------------------------
 
 #include <algorithm>
-#include <array>
 
 //----------------------------------------------------------------------------
 
@@ -203,19 +202,15 @@ curvature_CURVEDIR CalcSlurDirectionFunctor::GetCurveDirectionAwayFromOtherLayer
         const Note *note = vrv_cast<const Note *>(object);
         (isInSlurLayer(note) ? slurNotes : otherNotes).push_back(note);
     }
-    if (slurNotes.empty()) return curvature_CURVEDIR_NONE;
 
-    // At the start and the end, a note without a stem of its own or with the same stem direction looks like a further
-    // note of the same chord
-    auto isLikeChordTone = [this, start, end](const Note *note) {
+    // At the end, a note without a stem of its own or with the same stem direction looks like a further note of the
+    // same chord
+    auto isLikeChordTone = [this, end](const Note *note) {
         const data_STEMDIRECTION stemDir = this->GetVisibleStemDir(note);
-        const std::array<const LayerElement *, 2> boundaries = { start, end };
-        return std::any_of(boundaries.begin(), boundaries.end(), [&](const LayerElement *element) {
-            return (element->GetFirstAncestor(MEASURE) == note->GetFirstAncestor(MEASURE))
-                && (element->GetAlignment()->GetTime() == note->GetAlignment()->GetTime())
-                && (element->GetAncestorStaff(RESOLVE_CROSS_STAFF) == note->GetAncestorStaff(RESOLVE_CROSS_STAFF))
-                && ((stemDir == STEMDIRECTION_NONE) || (stemDir == this->GetVisibleStemDir(element)));
-        });
+        return (end->GetFirstAncestor(MEASURE) == note->GetFirstAncestor(MEASURE))
+            && (end->GetAlignment()->GetTime() == note->GetAlignment()->GetTime())
+            && (end->GetAncestorStaff(RESOLVE_CROSS_STAFF) == note->GetAncestorStaff(RESOLVE_CROSS_STAFF))
+            && ((stemDir == STEMDIRECTION_NONE) || (stemDir == this->GetVisibleStemDir(end)));
     };
     auto getDuration = [](const Note *note) {
         const Chord *chord = note->IsChordTone();
@@ -228,21 +223,32 @@ curvature_CURVEDIR CalcSlurDirectionFunctor::GetCurveDirectionAwayFromOtherLayer
         return (time1 < time2 + getDuration(note2)) && (time2 < time1 + getDuration(note1));
     };
 
+    // 1 if the note is above the other one, -1 if it is below. The pitch of a note that both layers share doesn't show
+    // on which side its layer is, but its stem does
+    auto getSide = [this](const Note *note, const Note *other) {
+        const int staffN = note->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN();
+        const int otherStaffN = other->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN();
+        if (staffN != otherStaffN) return (staffN < otherStaffN) ? 1 : -1;
+        const int interval = note->GetDiatonicPitch() - other->GetDiatonicPitch();
+        if (interval != 0) return (interval > 0) ? 1 : -1;
+        const data_STEMDIRECTION stemDir = this->GetVisibleStemDir(note);
+        return (stemDir == STEMDIRECTION_NONE) ? 0 : (stemDir == STEMDIRECTION_up) ? 1 : -1;
+    };
+
     bool hasOtherAbove = false;
     bool hasOtherBelow = false;
     for (const Note *other : otherNotes) {
         if (isLikeChordTone(other)) continue;
         for (const Note *note : slurNotes) {
             if (!soundTogether(note, other)) continue;
-            const int interval = other->GetDiatonicPitch() - note->GetDiatonicPitch();
-            // The pitch of a shared note doesn't show on which side the other layer is, but its stem does
-            const data_STEMDIRECTION stemDir = (interval == 0) ? this->GetVisibleStemDir(other) : STEMDIRECTION_NONE;
-            hasOtherAbove = hasOtherAbove || (interval > 0) || (stemDir == STEMDIRECTION_up);
-            hasOtherBelow = hasOtherBelow || (interval < 0) || (stemDir == STEMDIRECTION_down);
+            const int side = getSide(other, note);
+            hasOtherAbove = hasOtherAbove || (side > 0);
+            hasOtherBelow = hasOtherBelow || (side < 0);
+            if (hasOtherAbove && hasOtherBelow) return curvature_CURVEDIR_NONE;
         }
     }
-    if (hasOtherAbove && !hasOtherBelow) return curvature_CURVEDIR_below;
-    if (hasOtherBelow && !hasOtherAbove) return curvature_CURVEDIR_above;
+    if (hasOtherAbove) return curvature_CURVEDIR_below;
+    if (hasOtherBelow) return curvature_CURVEDIR_above;
     return curvature_CURVEDIR_NONE;
 }
 
