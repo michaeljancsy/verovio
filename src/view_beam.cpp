@@ -280,16 +280,6 @@ void View::DrawBeamSegment(
      pilotee par l'indice de l'array; elle dessine horizontalement les barres
      de chaque sous-groupe en suivant les marqueurs */
 
-    // Map the indexes of the notes/chords since we need to ignore rests and spaces when drawing partials
-    // However, exception for the first and last element of a beam
-    std::vector<int> noteIndexes;
-    for (i = 0; i < elementCount; ++i) {
-        if (beamElementCoords->at(i)->m_element->IsAnyOf(std::array{ REST, SPACE }))
-            if (i > 0 && i < elementCount - 1) continue;
-        noteIndexes.push_back(i);
-    }
-    int noteCount = (int)noteIndexes.size();
-
     data_DURATION durRef = DURATION_8;
     data_DURATION durRef2 = DURATION_16;
 
@@ -300,7 +290,7 @@ void View::DrawBeamSegment(
 
     int barY = 0;
 
-    if (noteCount > 0) {
+    if (elementCount > 0) {
         int testDur = durRef2;
 
         int fractBeamWidth
@@ -308,6 +298,19 @@ void View::DrawBeamSegment(
 
         // loop
         while (testDur <= beamInterface->m_shortestDur) {
+            // Map the indexes of the notes/chords since we need to ignore rests when drawing partials, and
+            // spaces that are too short to interrupt them
+            // However, exception for the first and last element of a beam
+            std::vector<int> noteIndexes;
+            for (i = 0; i < elementCount; ++i) {
+                const BeamElementCoord *coord = beamElementCoords->at(i);
+                const bool ignore
+                    = coord->m_element->Is(REST) || (coord->m_element->Is(SPACE) && (coord->m_dur >= (char)testDur));
+                if (ignore && (i > 0) && (i < elementCount - 1)) continue;
+                noteIndexes.push_back(i);
+            }
+            const int noteCount = (int)noteIndexes.size();
+
             // true at the beginning of a beam or after a breakSec
             bool start = true;
 
@@ -332,7 +335,8 @@ void View::DrawBeamSegment(
                     else {
                         // we are starting a beam or after a beam break - put it right
                         if (start) {
-                            if ((idx != 0) && (beamElementCoords->at(idx - 1)->m_element->Is(REST))) {
+                            if ((idx != 0)
+                                && beamElementCoords->at(idx - 1)->m_element->IsAnyOf(std::array{ REST, SPACE })) {
                                 beamElementCoords->at(idx)->m_partialFlags[testDur - durRef] = PARTIAL_LEFT;
                             }
                             else {
@@ -388,7 +392,7 @@ void View::DrawBeamSegment(
                                 != beamElementCoords->at(noteIndexes.at(i + 1))->m_partialFlagPlace)) {
                             continue;
                         }
-                        elemIndex = i - 1;
+                        elemIndex = noteIndexes.at(i - 1);
                     }
                     barYPos
                         = barY * ((BEAMPLACE_above == beamElementCoords->at(elemIndex)->m_partialFlagPlace) ? 1 : -1);
