@@ -367,6 +367,11 @@ void View::DrawBeamSegment(
                 }
                 // we are not in a group
                 start = breakSec;
+                // a space ignored here can interrupt the next level, which looks at this one
+                for (int j = idx + 1; j < nextIdx; ++j) {
+                    beamElementCoords->at(j)->m_partialFlags[testDur - durRef]
+                        = beamElementCoords->at(idx)->m_partialFlags[testDur - durRef];
+                }
             }
             // last one
             idx = (int)noteIndexes.back();
