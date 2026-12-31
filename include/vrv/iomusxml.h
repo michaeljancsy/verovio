@@ -284,9 +284,14 @@ namespace musicxml {
         pugi::xml_node m_node;
     };
 
+    struct NoteInOctaveShift {
+        pugi::xml_node m_shiftNode;
+        int m_onset = 0;
+    };
+
     struct OctaveEnds {
-        pugi::xml_node m_firstNote;
-        pugi::xml_node m_lastNote;
+        int m_firstOnset = 0;
+        int m_lastOnset = 0;
         std::string m_firstID;
         std::string m_lastID;
     };
@@ -675,7 +680,9 @@ private:
     std::map<int, musicxml::OctaveShift> m_octDis;
     /* octave shifts by staff @n that apply to the notes of the measure */
     std::map<pugi::xml_node, std::map<int, int>> m_noteOctDis;
-    /* the first and last notes of the measure that each octave shift applies to */
+    /* the octave shift that applies to each visible note of the measure on its own staff */
+    std::map<pugi::xml_node, musicxml::NoteInOctaveShift> m_notesInOctaveShifts;
+    /* the first and last notes read in the measure for each octave shift */
     std::map<pugi::xml_node, musicxml::OctaveEnds> m_octaveEnds;
     /* octave signs by octave shift */
     std::map<pugi::xml_node, Octave *> m_octaves;

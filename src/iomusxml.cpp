@@ -2817,8 +2817,7 @@ void MusicXmlInput::ReadMusicXmlDirection(
             octave->SetN(xmlShift.attribute("number").as_string());
             const short int octDisNum = xmlShift.attribute("size") ? xmlShift.attribute("size").as_int() : 8;
             octave->SetDis(octave->AttOctaveDisplacement::StrToOctaveDis(std::to_string(octDisNum)));
-            const short int staffNum = (!staffNode) ? 1 : staffNode.text().as_int() + staffOffset;
-            octave->SetStaff({ staffNum });
+            octave->SetStaff({ (staffNode ? staffNode.text().as_int() : 1) + staffOffset });
             if (HasAttributeWithValue(xmlShift, "type", "up")) {
                 octave->SetDisPlace(STAFFREL_basic_below);
             }
@@ -3109,9 +3108,9 @@ void MusicXmlInput::ReadMusicXmlOctaveShifts(pugi::xml_node measureNode, const s
     };
 
     m_noteOctDis.clear();
+    m_notesInOctaveShifts.clear();
     m_octaveEnds.clear();
     for (auto &[staffN, current] : m_octDis) {
-        std::map<pugi::xml_node, std::pair<NoteStart, NoteStart>> ends;
         for (const NoteStart &note : notes) {
             musicxml::OctaveShift noteShift = current;
             for (const auto &[shiftOnset, shiftsAtOnset] : shifts[staffN]) {
@@ -3124,12 +3123,7 @@ void MusicXmlInput::ReadMusicXmlOctaveShifts(pugi::xml_node measureNode, const s
             if (noteShift.m_octaves == 0) continue;
             m_noteOctDis[note.m_node][staffN] = noteShift.m_octaves;
             if (note.m_staffN != staffN || HasAttributeWithValue(note.m_node, "print-object", "no")) continue;
-            auto &[first, last] = ends.try_emplace(noteShift.m_node, note, note).first->second;
-            if (note.m_onset < first.m_onset) first = note;
-            if (note.m_onset >= last.m_onset) last = note;
-        }
-        for (const auto &[shift, notesAtEnds] : ends) {
-            m_octaveEnds[shift] = { notesAtEnds.first.m_node, notesAtEnds.second.m_node, "", "" };
+            m_notesInOctaveShifts[note.m_node] = { noteShift.m_node, note.m_onset };
         }
         // What applies at the end of a measure still does at the start of the next one
         for (const auto &[shiftOnset, shiftsAtOnset] : shifts[staffN]) {
@@ -3996,9 +3990,18 @@ void MusicXmlInput::ReadMusicXmlNote(
 
     m_ID = "#" + element->GetID();
 
-    for (auto &[shift, ends] : m_octaveEnds) {
-        if (ends.m_firstNote == node) ends.m_firstID = m_ID;
-        if (ends.m_lastNote == node) ends.m_lastID = m_ID;
+    if (const auto iter = m_notesInOctaveShifts.find(node); iter != m_notesInOctaveShifts.end()) {
+        const int onset = iter->second.m_onset;
+        auto [endsIter, isFirst] = m_octaveEnds.try_emplace(iter->second.m_shiftNode);
+        musicxml::OctaveEnds &ends = endsIter->second;
+        if (isFirst || (onset < ends.m_firstOnset)) {
+            ends.m_firstOnset = onset;
+            ends.m_firstID = m_ID;
+        }
+        if (isFirst || (onset >= ends.m_lastOnset)) {
+            ends.m_lastOnset = onset;
+            ends.m_lastID = m_ID;
+        }
     }
 
     // breath marks
