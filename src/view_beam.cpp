@@ -280,11 +280,11 @@ void View::DrawBeamSegment(
      pilotee par l'indice de l'array; elle dessine horizontalement les barres
      de chaque sous-groupe en suivant les marqueurs */
 
-    // Map the indexes of the notes/chords since we need to ignore rests when drawing partials
+    // Map the indexes of the notes/chords since we need to ignore rests and spaces when drawing partials
     // However, exception for the first and last element of a beam
     std::vector<int> noteIndexes;
     for (i = 0; i < elementCount; ++i) {
-        if (beamElementCoords->at(i)->m_element->Is(REST))
+        if (beamElementCoords->at(i)->m_element->IsAnyOf(std::array{ REST, SPACE }))
             if (i > 0 && i < elementCount - 1) continue;
         noteIndexes.push_back(i);
     }
