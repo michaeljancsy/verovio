@@ -330,7 +330,17 @@ void View::DrawTimeSpanningElement(DeviceContext *dc, Object *element, System *s
                 if (this->GetSlurHandling() == SlurHandling::Ignore) break;
                 Slur *slur = vrv_cast<Slur *>(element);
                 assert(slur);
-                staff = slur->CalculatePrincipalStaff(staff, x1, x2);
+                Staff *boundaryStaff = NULL;
+                if (slur->HasMixedCurveDir() && (spanningType != SPANNING_START_END)) {
+                    // The first part of a broken S-shaped slur is on the side of the start, the others of the end
+                    const LayerElement *boundary = (spanningType == SPANNING_START) ? start : end;
+                    const int staffN = boundary->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN();
+                    AttNIntegerComparison comparison(STAFF, staffN);
+                    boundaryStaff = vrv_cast<Staff *>(measure->FindDescendantByComparison(&comparison, 1));
+                }
+                // The staff can be missing in this measure or hidden in this system
+                const bool useBoundaryStaff = boundaryStaff && boundaryStaff->DrawingIsVisible();
+                staff = useBoundaryStaff ? boundaryStaff : slur->CalculatePrincipalStaff(staff, x1, x2);
             }
 
             // Create the floating positioner

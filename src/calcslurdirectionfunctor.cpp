@@ -99,8 +99,19 @@ FunctorCode CalcSlurDirectionFunctor::VisitSlur(Slur *slur)
         = isGraceToNoteSlur ? curvature_CURVEDIR_NONE : this->GetCurveDirectionAwayFromOtherLayers(slur, system);
 
     if (dirAwayFromOtherLayers != curvature_CURVEDIR_NONE) {
-        slur->SetDrawingCurveDir((dirAwayFromOtherLayers == curvature_CURVEDIR_above) ? SlurCurveDirection::Above
-                                                                                      : SlurCurveDirection::Below);
+        const bool isAbove = (dirAwayFromOtherLayers == curvature_CURVEDIR_above);
+        const int startStaffN = start->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN();
+        const int endStaffN = end->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN();
+        // Pass between the staves instead of going around the music of the staff where the slur ends
+        if (isAbove && (endStaffN < startStaffN) && !slur->HasBulge()) {
+            slur->SetDrawingCurveDir(SlurCurveDirection::AboveBelow);
+        }
+        else if (!isAbove && (endStaffN > startStaffN) && !slur->HasBulge()) {
+            slur->SetDrawingCurveDir(SlurCurveDirection::BelowAbove);
+        }
+        else {
+            slur->SetDrawingCurveDir(isAbove ? SlurCurveDirection::Above : SlurCurveDirection::Below);
+        }
     }
     else if (!start->Is(TIMESTAMP_ATTR) && !end->Is(TIMESTAMP_ATTR) && !isGraceToNoteSlur
         && system->HasMixedDrawingStemDir(start, end)) {
