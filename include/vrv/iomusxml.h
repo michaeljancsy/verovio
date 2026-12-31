@@ -447,6 +447,16 @@ private:
      */
     std::multimap<int, LayerElement *>::iterator FindOnset(Layer *layer, int scoreOnset);
 
+    /*
+     * Whether a note of another staff ends on this staff after the start and not after the end
+     */
+    bool HasCrossStaffNote(Staff *staff, int start, int end) const;
+
+    /*
+     * Remove the mSpace of a layer, so that spaces can fill it up to a clef
+     */
+    void ClearMSpace(Layer *layer);
+
     /**
      * Fill a layer that ends early up to a clef change, but not beyond the last note of the measure
      */

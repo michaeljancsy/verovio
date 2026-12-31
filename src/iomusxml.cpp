@@ -265,23 +265,10 @@ void MusicXmlInput::AddClefs(Measure *measure, const musicxml::ClefChange &clefC
             this->InsertClefToLayer(clefChange.m_staff, clefChange.m_layer, clefChange.m_clef, clefChange.m_scoreOnset);
         }
         else {
-            // If staff doesn't have fitting layer for the clef but has layer with mSpace - this should be a case with
-            // cross-staff clef. Remove mSpace in this case and add clef to it instead, filling space if required
-            Object *mSpace = clefChange.m_staff->FindDescendantByType(MSPACE);
-            if (mSpace) {
-                Layer *parentLayer = dynamic_cast<Layer *>(mSpace->GetParent());
-                if (mSpace && parentLayer) {
-                    parentLayer->DeleteChild(mSpace);
-                    m_elementStackMap[parentLayer] = {};
-                    this->FillSpace(parentLayer, clefChange.m_scoreOnset);
-                    parentLayer->AddChild(clefChange.m_clef);
-                }
-            }
-            else {
-                Layer *firstLayer = vrv_cast<Layer *>(clefChange.m_staff->GetChild(0, LAYER));
-                if (firstLayer) {
-                    this->InsertClefToLayer(clefChange.m_staff, firstLayer, clefChange.m_clef, clefChange.m_scoreOnset);
-                }
+            // This is a cross-staff clef, because the staff doesn't have the layer of the clef
+            Layer *firstLayer = vrv_cast<Layer *>(clefChange.m_staff->GetChild(0, LAYER));
+            if (firstLayer) {
+                this->InsertClefToLayer(clefChange.m_staff, firstLayer, clefChange.m_clef, clefChange.m_scoreOnset);
             }
         }
     }
@@ -292,6 +279,9 @@ void MusicXmlInput::InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, in
     // Since AddClef handles #sameas clef only for the future layers, we need to check any previous existing layers for
     // the same staff to see if we need to insert #sameas clef to them.
     ListOfObjects staffLayers = staff->FindAllDescendantsByType(LAYER, false);
+    if (scoreOnset) {
+        for (Object *object : staffLayers) this->ClearMSpace(vrv_cast<Layer *>(object));
+    }
     // The clef itself goes to the layer that continues first after its time, not into one with a longer note there
     auto nextOnset = [this, scoreOnset](Object *object) {
         const auto times = m_layerTimes.find(vrv_cast<Layer *>(object));
@@ -306,6 +296,24 @@ void MusicXmlInput::InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, in
         const auto first = std::min_element(staffLayers.begin(), staffLayers.end(),
             [&nextOnset](Object *object1, Object *object2) { return nextOnset(object1) < nextOnset(object2); });
         if (nextOnset(*first) < nextOnset(layer)) layer = vrv_cast<Layer *>(*first);
+        const int end = nextOnset(layer);
+        const int tolerance = this->GetOnsetTolerance(layer);
+        const bool isLate = m_layerPpqs.contains(layer) && (end - tolerance > scoreOnset);
+        if (isLate && this->HasCrossStaffNote(staff, scoreOnset + tolerance, end)) {
+            // Notes of another staff come before the first place for the clef, so it needs a layer of its own
+            Layer *clefLayer = new Layer();
+            const auto last
+                = std::max_element(staffLayers.begin(), staffLayers.end(), [](Object *object1, Object *object2) {
+                      return vrv_cast<Layer *>(object1)->GetN() < vrv_cast<Layer *>(object2)->GetN();
+                  });
+            clefLayer->SetN(vrv_cast<Layer *>(*last)->GetN() + 1);
+            staff->AddChild(clefLayer);
+            m_layerTimes[clefLayer] = {};
+            m_layerEndTimes[clefLayer] = 0;
+            m_layerPpqs[clefLayer] = m_layerPpqs.at(layer);
+            staffLayers.push_back(clefLayer);
+            layer = clefLayer;
+        }
     }
     for (const auto &listLayer : staffLayers) {
         Layer *otherLayer = vrv_cast<Layer *>(listLayer);
@@ -323,7 +331,10 @@ void MusicXmlInput::InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, in
         }
 
         // In case scoreOnset is 0 - add clef before the first element
-        if (!scoreOnset) {
+        if (!scoreOnset && m_layerTimes.at(otherLayer).empty()) {
+            otherLayer->InsertChild(clefToAdd, 0);
+        }
+        else if (!scoreOnset) {
             this->InsertClefIntoObject(start->second, clefToAdd, otherLayer, scoreOnset, false);
         }
         else {
@@ -345,7 +356,7 @@ void MusicXmlInput::InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, in
             // clef to the end of the layer
             else if (isAfterLayer) {
                 otherLayer->AddChild(clefToAdd);
-                times.emplace(std::prev(times.end())->first, clefToAdd);
+                times.emplace(times.empty() ? 0 : std::prev(times.end())->first, clefToAdd);
             }
             else {
                 // Always try to add clefs at the end of current duration, to honor their order in the musicxml
@@ -369,6 +380,32 @@ std::multimap<int, LayerElement *>::iterator MusicXmlInput::FindOnset(Layer *lay
     // Notes can be shorter than the tolerance, so an exact match comes first
     const int tolerance = times.contains(scoreOnset) ? 0 : this->GetOnsetTolerance(layer);
     return times.lower_bound(scoreOnset - tolerance);
+}
+
+bool MusicXmlInput::HasCrossStaffNote(Staff *staff, int start, int end) const
+{
+    const xsdPositiveInteger_List staffN{ staff->GetN() };
+    for (Object *object : staff->GetFirstAncestor(MEASURE)->FindAllDescendantsByType(LAYER)) {
+        const auto times = m_layerTimes.find(vrv_cast<Layer *>(object));
+        if ((times == m_layerTimes.end()) || (object->GetFirstAncestor(STAFF) == staff)) continue;
+        for (auto iter = times->second.upper_bound(start); iter != times->second.end(); ++iter) {
+            const LayerElement *element = iter->second;
+            if (iter->first > end) break;
+            if (!element->IsAnyOf(std::array{ CHORD, NOTE })) continue;
+            if (dynamic_cast<const AttStaffIdent *>(element)->GetStaff() == staffN) return true;
+        }
+    }
+    return false;
+}
+
+void MusicXmlInput::ClearMSpace(Layer *layer)
+{
+    Object *mSpace = layer->FindDescendantByType(MSPACE, 1);
+    if (!mSpace) return;
+
+    layer->DeleteChild(mSpace);
+    m_layerTimes[layer].clear();
+    m_layerEndTimes[layer] = 0;
 }
 
 void MusicXmlInput::FillLayerBeforeClef(Layer *layer, int scoreOnset)
@@ -2207,6 +2244,10 @@ bool MusicXmlInput::ReadMusicXmlMeasure(
             Layer *emptyLayer = new Layer();
             emptyLayer->AddChild(new MSpace());
             staff->AddChild(emptyLayer);
+            // A clef can still be added there
+            m_layerTimes[emptyLayer] = {};
+            m_layerEndTimes[emptyLayer] = 0;
+            m_layerPpqs[emptyLayer] = m_ppq;
         }
     }
 
