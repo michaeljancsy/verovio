@@ -442,11 +442,12 @@ void View::DrawBeamSpan(DeviceContext *dc, BeamSpan *beamSpan, System *system, O
     }
 
     // The start and the end alone do not tell which notes the beam joins
-    const ArrayOfObjects &elements = beamSpan->GetBeamedElements();
-    dc->SetCustomGraphicAttributes("plist", ConcatenateIDs(ListOfConstObjects(elements.begin(), elements.end())));
+    const ListOfConstObjects elements(beamSpan->GetBeamedElements().begin(), beamSpan->GetBeamedElements().end());
+    dc->SetCustomGraphicAttributes("plist", ConcatenateIDs(elements));
 
+    const bool isHidden = !m_doc->GetOptions()->m_showHidden.GetValue() && Beam::HasOnlyHiddenNotes(elements);
     BeamSpanSegment *segment = beamSpan->GetSegmentForSystem(system);
-    if (segment && beamSpan->CalcSegmentBeam(m_doc, segment)) {
+    if (!isHidden && segment && beamSpan->CalcSegmentBeam(m_doc, segment)) {
         segment->AppendSpanningCoordinates(segment->GetMeasure());
 
         // Draw corresponding beam segment

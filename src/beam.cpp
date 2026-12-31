@@ -1727,10 +1727,10 @@ bool Beam::IsTabBeam() const
     return (this->FindDescendantByType(TABGRP));
 }
 
-bool Beam::HasOnlyHiddenNotes() const
+bool Beam::HasOnlyHiddenNotes(const ListOfConstObjects &elements)
 {
     bool hasNote = false;
-    for (const Object *object : this->GetList()) {
+    for (const Object *object : elements) {
         if (object->Is(CHORD)) {
             if (vrv_cast<const Chord *>(object)->IsVisible()) return false;
         }

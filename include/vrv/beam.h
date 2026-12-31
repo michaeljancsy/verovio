@@ -333,8 +333,12 @@ public:
 
     /**
      * Return true if the beam has notes or chords, and none of them is visible.
+     * The static version is for a beamSpan, which only has a list of elements.
      */
-    bool HasOnlyHiddenNotes() const;
+    ///@{
+    bool HasOnlyHiddenNotes() const { return HasOnlyHiddenNotes(this->GetList()); }
+    static bool HasOnlyHiddenNotes(const ListOfConstObjects &elements);
+    ///@}
 
     /**
      * @name Checker, getter and setter for a beam with which the stems are shared
