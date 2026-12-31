@@ -1349,6 +1349,12 @@ bool MusicXmlInput::ReadMusicXml(pugi::xml_node root)
             delete iter.second;
             continue;
         }
+        if (iter.second->Is(OCTAVE) && !vrv_cast<Octave *>(iter.second)->HasStartid()) {
+            LogWarning(
+                "MusicXML import: Octave '%s' is ignored because it applies to no note", iter.second->GetID().c_str());
+            delete iter.second;
+            continue;
+        }
         measure->AddChild(iter.second);
     }
 
@@ -2146,6 +2152,13 @@ bool MusicXmlInput::ReadMusicXmlMeasure(
         }
     }
 
+    for (const auto &[shift, ends] : m_octaveEnds) {
+        const auto iter = m_octaves.find(shift);
+        if (iter == m_octaves.end()) continue;
+        if (!iter->second->HasStartid()) iter->second->SetStartid(ends.m_firstID);
+        iter->second->SetEndid(ends.m_lastID);
+    }
+
     // set metcon to false for pickup measures
     int measureTotal = m_ppq * 4;
     for (const int &num : m_meterCount) measureTotal *= num;
@@ -2796,32 +2809,16 @@ void MusicXmlInput::ReadMusicXmlDirection(
     // Ottava
     pugi::xml_node xmlShift = typeNode.child("octave-shift");
     if (xmlShift) {
-        const short int staffNum = (!staffNode) ? 1 : staffNode.text().as_int() + staffOffset;
-        if (HasAttributeWithValue(xmlShift, "type", "stop")) {
-            for (auto iter = m_controlElements.begin(); iter != m_controlElements.end(); ++iter) {
-                if (iter->second->Is(OCTAVE)) {
-                    Octave *octave = dynamic_cast<Octave *>(iter->second);
-                    if (octave->HasEndid()) continue;
-                    std::vector<int> staffAttr = octave->GetStaff();
-                    if (std::find(staffAttr.begin(), staffAttr.end(), staffNum) != staffAttr.end()) {
-                        octave->SetEndid(m_ID);
-                    }
-                    else if (xmlShift.attribute("number").as_string() == octave->GetN()) {
-                        octave->SetEndid(m_ID);
-                    }
-                    else {
-                        LogWarning("MusicXML import: octave for '%s' could not be closed", octave->GetID().c_str());
-                    }
-                }
-            }
-        }
-        else {
+        // The start and the end follow from the notes the shift applies to
+        if (!HasAttributeWithValue(xmlShift, "type", "stop")) {
             Octave *octave = new Octave();
             octave->SetColor(xmlShift.attribute("color").as_string());
             octave->SetDisPlace(octave->AttOctaveDisplacement::StrToStaffrelBasic(placeStr.c_str()));
             octave->SetN(xmlShift.attribute("number").as_string());
             const short int octDisNum = xmlShift.attribute("size") ? xmlShift.attribute("size").as_int() : 8;
             octave->SetDis(octave->AttOctaveDisplacement::StrToOctaveDis(std::to_string(octDisNum)));
+            const short int staffNum = (!staffNode) ? 1 : staffNode.text().as_int() + staffOffset;
+            octave->SetStaff({ staffNum });
             if (HasAttributeWithValue(xmlShift, "type", "up")) {
                 octave->SetDisPlace(STAFFREL_basic_below);
             }
@@ -2829,7 +2826,7 @@ void MusicXmlInput::ReadMusicXmlDirection(
                 octave->SetDisPlace(STAFFREL_basic_above);
             }
             m_controlElements.push_back({ m_measureCounts.at(measure), octave });
-            m_octaveStack.push_back(octave);
+            m_octaves[xmlShift] = octave;
         }
     }
 
@@ -3032,12 +3029,13 @@ void MusicXmlInput::ReadMusicXmlOctaveShifts(pugi::xml_node measureNode, const s
     struct Shift {
         int m_position;
         bool m_isStop;
-        int m_octaves;
+        musicxml::OctaveShift m_octaveShift;
     };
     std::map<int, std::map<int, std::vector<Shift>>> shifts;
     struct NoteStart {
         int m_position;
         int m_onset;
+        int m_staffN;
         pugi::xml_node m_node;
     };
     std::vector<NoteStart> notes;
@@ -3059,7 +3057,9 @@ void MusicXmlInput::ReadMusicXmlOctaveShifts(pugi::xml_node measureNode, const s
                 chordOnset = onset;
                 onset += duration;
             }
-            notes.push_back({ position, chordOnset, child });
+            const pugi::xml_node staffNode = child.child("staff");
+            const int staffN = (staffNode ? staffNode.text().as_int() : 1) + staffOffset;
+            notes.push_back({ position, chordOnset, staffN, child });
         }
         else if (IsElement(child, "direction")) {
             const pugi::xml_node shift = child.child("direction-type").child("octave-shift");
@@ -3069,8 +3069,8 @@ void MusicXmlInput::ReadMusicXmlOctaveShifts(pugi::xml_node measureNode, const s
             const pugi::xml_node staffNode = child.child("staff");
             const int staffN = (staffNode ? staffNode.text().as_int() : 1) + staffOffset;
             shifts[staffN][onset].push_back(
-                { position, HasAttributeWithValue(shift, "type", "stop"), sign * ((size + 2) / 8) });
-            m_octDis.try_emplace(staffN, 0);
+                { position, HasAttributeWithValue(shift, "type", "stop"), { sign * ((size + 2) / 8), shift } });
+            m_octDis.try_emplace(staffN);
         }
     }
 
@@ -3091,39 +3091,49 @@ void MusicXmlInput::ReadMusicXmlOctaveShifts(pugi::xml_node measureNode, const s
     }
 
     // Where one shift ends and another one starts, the new one applies, whichever comes first
-    auto apply = [](int octaves, const std::vector<Shift> &shiftsAtOnset, int endPosition) {
+    auto apply = [](musicxml::OctaveShift current, const std::vector<Shift> &shiftsAtOnset, int endPosition) {
         // Without an open shift, only a stop that comes after the start can belong to it
-        const bool wasOpen = (octaves != 0);
+        const bool wasOpen = (current.m_octaves != 0);
         bool hasStarted = false;
         for (const Shift &shift : shiftsAtOnset) {
             if (shift.m_position > endPosition) continue;
             if (!shift.m_isStop) {
-                octaves = shift.m_octaves;
+                current = shift.m_octaveShift;
                 hasStarted = true;
             }
             else if (!wasOpen || !hasStarted) {
-                octaves = 0;
+                current = {};
             }
         }
-        return octaves;
+        return current;
     };
 
     m_noteOctDis.clear();
-    for (auto &[staffN, octaves] : m_octDis) {
+    m_octaveEnds.clear();
+    for (auto &[staffN, current] : m_octDis) {
+        std::map<pugi::xml_node, std::pair<NoteStart, NoteStart>> ends;
         for (const NoteStart &note : notes) {
-            int noteOctaves = octaves;
+            musicxml::OctaveShift noteShift = current;
             for (const auto &[shiftOnset, shiftsAtOnset] : shifts[staffN]) {
                 if (shiftOnset > note.m_onset + tolerance) break;
                 // A grace note has the onset of the note after it, so only the order tells on which side of the
                 // shift it is
                 const bool byOrder = note.m_node.child("grace") && (shiftOnset + tolerance >= note.m_onset);
-                noteOctaves = apply(noteOctaves, shiftsAtOnset, byOrder ? note.m_position : position);
+                noteShift = apply(noteShift, shiftsAtOnset, byOrder ? note.m_position : position);
             }
-            if (noteOctaves != 0) m_noteOctDis[note.m_node][staffN] = noteOctaves;
+            if (noteShift.m_octaves == 0) continue;
+            m_noteOctDis[note.m_node][staffN] = noteShift.m_octaves;
+            if (note.m_staffN != staffN || HasAttributeWithValue(note.m_node, "print-object", "no")) continue;
+            auto &[first, last] = ends.try_emplace(noteShift.m_node, note, note).first->second;
+            if (note.m_onset < first.m_onset) first = note;
+            if (note.m_onset >= last.m_onset) last = note;
+        }
+        for (const auto &[shift, notesAtEnds] : ends) {
+            m_octaveEnds[shift] = { notesAtEnds.first.m_node, notesAtEnds.second.m_node, "", "" };
         }
         // What applies at the end of a measure still does at the start of the next one
         for (const auto &[shiftOnset, shiftsAtOnset] : shifts[staffN]) {
-            octaves = apply(octaves, shiftsAtOnset, position);
+            current = apply(current, shiftsAtOnset, position);
         }
     }
 }
@@ -3986,6 +3996,11 @@ void MusicXmlInput::ReadMusicXmlNote(
 
     m_ID = "#" + element->GetID();
 
+    for (auto &[shift, ends] : m_octaveEnds) {
+        if (ends.m_firstNote == node) ends.m_firstID = m_ID;
+        if (ends.m_lastNote == node) ends.m_lastID = m_ID;
+    }
+
     // breath marks
     pugi::xpath_node xmlBreath = notations.node().select_node("articulations/breath-mark");
     if (xmlBreath) {
@@ -4367,13 +4382,6 @@ void MusicXmlInput::ReadMusicXmlNote(
             harm->SetStaff(staff->AttNInteger::StrToXsdPositiveIntegerList(std::to_string(staff->GetN())));
         }
         m_harmStack.clear();
-    }
-    if (!m_octaveStack.empty()) {
-        for (Octave *oct : m_octaveStack) {
-            oct->SetStaff(staff->AttNInteger::StrToXsdPositiveIntegerList(std::to_string(staff->GetN())));
-            oct->SetStartid(m_ID);
-        }
-        m_octaveStack.clear();
     }
     if (!m_pedalStack.empty()) {
         for (Pedal *ped : m_pedalStack) {

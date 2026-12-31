@@ -279,6 +279,18 @@ namespace musicxml {
         Fraction m_endTime; // where the note ends within the current measure, negative if it did before
     };
 
+    struct OctaveShift {
+        int m_octaves = 0;
+        pugi::xml_node m_node;
+    };
+
+    struct OctaveEnds {
+        pugi::xml_node m_firstNote;
+        pugi::xml_node m_lastNote;
+        std::string m_firstID;
+        std::string m_lastID;
+    };
+
     struct CloseTie {
         CloseTie(Note *note, int layerNum)
         {
@@ -660,9 +672,13 @@ public:
     //
 private:
     /* octave shift by staff @n, at the start of the measure */
-    std::map<int, int> m_octDis;
+    std::map<int, musicxml::OctaveShift> m_octDis;
     /* octave shifts by staff @n that apply to the notes of the measure */
     std::map<pugi::xml_node, std::map<int, int>> m_noteOctDis;
+    /* the first and last notes of the measure that each octave shift applies to */
+    std::map<pugi::xml_node, musicxml::OctaveEnds> m_octaveEnds;
+    /* octave signs by octave shift */
+    std::map<pugi::xml_node, Octave *> m_octaves;
     /* measure repeats */
     bool m_mRpt = false;
     /* measure repeats */
@@ -734,7 +750,6 @@ private:
     std::vector<Dynam *> m_dynamStack;
     std::vector<Gliss *> m_glissStack;
     std::vector<Harm *> m_harmStack;
-    std::vector<Octave *> m_octaveStack;
     std::vector<Pedal *> m_pedalStack;
     std::vector<Tempo *> m_tempoStack;
     /*
