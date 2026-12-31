@@ -214,7 +214,12 @@ void MusicXmlInput::ProcessClefChangeQueue(Section *section)
             delete clefChange.m_clef;
             continue;
         }
-        if (!clefChange.m_scoreOnset && !clefChange.m_afterBarline) {
+        // A clef at a start repeat sign stands after it, where the player comes back to. If a rest fills the
+        // measure, there is no place for the clef in front of it
+        const bool isAfterBarline = clefChange.m_afterBarline
+            || ((currentMeasure->GetLeft() == BARRENDITION_rptstart)
+                && !clefChange.m_staff->FindDescendantByType(MREST));
+        if (!clefChange.m_scoreOnset && !isAfterBarline) {
             Measure *previousMeasure = NULL;
             // First try to check whether current measure already exists in the section. Since *measure might
             // not match with the one in the section, comparison search should be done
