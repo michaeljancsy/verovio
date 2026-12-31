@@ -117,6 +117,16 @@ static bool HasWholeMeasureSign(Object *parent)
     return parent->FindDescendantByComparison(&isWholeMeasure);
 }
 
+// Whether a new key or meter stands right before the measure
+static bool FollowsKeyOrMeter(const Section *section, const Measure *measure)
+{
+    const Object *previous = section->GetPrevious(measure);
+    while (previous && previous->IsAnyOf(std::array{ PB, SB })) previous = section->GetPrevious(previous);
+    if (!previous || !previous->Is(SCOREDEF)) return false;
+    ClassIdsComparison keyOrMeter({ KEYSIG, METERSIG, METERSIGGRP });
+    return previous->FindDescendantByComparison(&keyOrMeter);
+}
+
 //----------------------------------------------------------------------------
 // MusicXmlInput
 //----------------------------------------------------------------------------
@@ -223,9 +233,8 @@ void MusicXmlInput::ProcessClefChangeQueue(Section *section)
         }
         // A clef at a start repeat sign stands after it, where the player comes back to. It stays before the barline
         // if a new key or meter follows, or if the measure has no place for a clef in front of its content
-        const Object *previous = section->GetPrevious(currentMeasure);
         const bool isAfterBarline = clefChange.m_afterBarline
-            || ((currentMeasure->GetLeft() == BARRENDITION_rptstart) && !(previous && previous->Is(SCOREDEF))
+            || ((currentMeasure->GetLeft() == BARRENDITION_rptstart) && !FollowsKeyOrMeter(section, currentMeasure)
                 && !HasWholeMeasureSign(clefChange.m_staff));
         if (!clefChange.m_scoreOnset && !isAfterBarline) {
             Measure *previousMeasure = NULL;
