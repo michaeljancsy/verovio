@@ -1776,6 +1776,10 @@ void View::DrawStem(DeviceContext *dc, LayerElement *element, Layer *layer, Staf
     // Do not draw virtual (e.g., whole note) stems
     if (stem->IsVirtual()) return;
 
+    // Do not draw the stems of a beam that is not drawn
+    const Beam *beam = stem->GetAncestorBeam();
+    if (beam && !m_doc->GetOptions()->m_showHidden.GetValue() && beam->HasOnlyHiddenNotes()) return;
+
     dc->StartGraphic(element, "", element->GetID());
 
     int x = stem->GetDrawingX();

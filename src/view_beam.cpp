@@ -80,9 +80,10 @@ void View::DrawBeam(DeviceContext *dc, LayerElement *element, Layer *layer, Staf
     this->DrawLayerChildren(dc, beam, layer, staff, measure);
 
     /******************************************************************/
-    // Draw the beamSegment - but not if it is a secondary beam in a stem.sameas
+    // Draw the beamSegment - but not if it is a secondary beam in a stem.sameas or if there are no notes to see
 
-    if (!beam->m_beamSegment.StemSameasIsSecondary())
+    const bool isHidden = !m_doc->GetOptions()->m_showHidden.GetValue() && beam->HasOnlyHiddenNotes();
+    if (!isHidden && !beam->m_beamSegment.StemSameasIsSecondary())
         this->DrawBeamSegment(dc, &beam->m_beamSegment, beam, layer, staff);
 
     dc->EndGraphic(element, this);

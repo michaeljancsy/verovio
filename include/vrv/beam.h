@@ -332,6 +332,11 @@ public:
     bool IsTabBeam() const;
 
     /**
+     * Return true if the beam has notes or chords, and none of them is visible.
+     */
+    bool HasOnlyHiddenNotes() const;
+
+    /**
      * @name Checker, getter and setter for a beam with which the stems are shared
      */
     ///@{

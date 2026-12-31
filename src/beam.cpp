@@ -17,6 +17,7 @@
 
 #include "artic.h"
 #include "btrem.h"
+#include "chord.h"
 #include "doc.h"
 #include "editorial.h"
 #include "ftrem.h"
@@ -1724,6 +1725,24 @@ const ArrayOfBeamElementCoords *Beam::GetElementCoords()
 bool Beam::IsTabBeam() const
 {
     return (this->FindDescendantByType(TABGRP));
+}
+
+bool Beam::HasOnlyHiddenNotes() const
+{
+    bool hasNote = false;
+    for (const Object *object : this->GetList()) {
+        if (object->Is(CHORD)) {
+            if (vrv_cast<const Chord *>(object)->IsVisible()) return false;
+        }
+        else if (object->Is(NOTE)) {
+            if (vrv_cast<const Note *>(object)->IsVisible()) return false;
+        }
+        else {
+            continue;
+        }
+        hasNote = true;
+    }
+    return hasNote;
 }
 
 FunctorCode Beam::Accept(Functor &functor)
