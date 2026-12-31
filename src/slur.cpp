@@ -973,7 +973,7 @@ std::pair<Point, Point> Slur::CalcEndPoints(const Doc *doc, const Staff *staff, 
         }
     }
     if (spanningType == SPANNING_END) {
-        if (isSshaped != this->HasEndpointAboveEnd()) {
+        if (this->HasEndpointAboveEnd()) {
             y1 = staffTop + unit;
             if (this->ConsiderMelodicDirection()) {
                 y1 = std::max(staffTop, y2);
