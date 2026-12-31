@@ -490,7 +490,7 @@ int Note::GetDiatonicPitch() const
         const Layer *layer = vrv_cast<const Layer *>(this->GetFirstAncestor(LAYER));
         const LayerElement *layerElementY = this;
         if (m_crossStaff && m_crossLayer) {
-            layerElementY = m_crossLayer->GetAtPos(this->GetDrawingX());
+            layerElementY = m_crossStaff->GetClefChangeBefore(this);
             layer = m_crossLayer;
         }
         assert(layer);
