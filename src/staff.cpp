@@ -16,6 +16,7 @@
 
 //----------------------------------------------------------------------------
 
+#include "clef.h"
 #include "comparison.h"
 #include "doc.h"
 #include "editorial.h"
@@ -231,6 +232,30 @@ int Staff::GetDrawingStaffNotationSize() const
     if (this->IsTabLuteGerman()) return std::round(m_drawingStaffSize / GERMAN_TAB_STAFF_RATIO);
 
     return (this->IsTablature()) ? std::round(m_drawingStaffSize / TABLATURE_STAFF_RATIO) : m_drawingStaffSize;
+}
+
+Clef *Staff::GetClefChangeBefore(const LayerElement *element)
+{
+    return const_cast<Clef *>(std::as_const(*this).GetClefChangeBefore(element));
+}
+
+const Clef *Staff::GetClefChangeBefore(const LayerElement *element) const
+{
+    if (!element->GetAlignment()) return NULL;
+    const Fraction time = element->GetAlignment()->GetTime();
+
+    const Clef *lastClef = NULL;
+    for (const Object *object : this->FindAllDescendantsByType(CLEF, false)) {
+        const Clef *clef = vrv_cast<const Clef *>(object);
+        const Alignment *alignment = clef->GetAlignment();
+        if (!alignment || (alignment->GetType() != ALIGNMENT_CLEF) || (alignment->GetTime() > time)) continue;
+        if (clef->m_crossStaff && (clef->m_crossStaff != this)) continue;
+        // The copy in another layer stands later when a longer note is sounding there
+        const Object *original = clef->GetSameasLink();
+        if (original && (original->GetFirstAncestor(STAFF) == this)) continue;
+        if (!lastClef || (alignment->GetTime() >= lastClef->GetAlignment()->GetTime())) lastClef = clef;
+    }
+    return lastClef;
 }
 
 bool Staff::DrawingIsVisible() const

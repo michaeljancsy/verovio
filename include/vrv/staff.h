@@ -15,8 +15,10 @@
 
 namespace vrv {
 
+class Clef;
 class DeviceContext;
 class Layer;
+class LayerElement;
 class LedgerLine;
 class Measure;
 class StaffAlignment;
@@ -231,6 +233,15 @@ public:
     bool IsTabLuteItalian() const { return m_drawingNotationType == NOTATIONTYPE_tab_lute_italian; }
     bool IsTabWithStemsOutside() const;
 
+    ///@}
+
+    /**
+     * Return the last clef change of any layer of the staff at or before the time of an element from another staff.
+     * Return NULL if there is none since the start of the measure.
+     */
+    ///@{
+    Clef *GetClefChangeBefore(const LayerElement *element);
+    const Clef *GetClefChangeBefore(const LayerElement *element) const;
     ///@}
 
     /**
