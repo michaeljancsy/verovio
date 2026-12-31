@@ -419,11 +419,11 @@ bool Rest::CoversOtherLayers(const Layer *layer, int location, bool includeStems
             && (stems->GetStemVisible() != BOOLEAN_false) && (!stems->HasStemLen() || (stems->GetStemLen() > 0));
         const data_STEMDIRECTION stemDir = (includeStems && hasStem) ? stems->GetStemDir() : STEMDIRECTION_NONE;
         const Layer *noteLayer = vrv_cast<const Layer *>(element->GetFirstAncestor(LAYER));
-        // For a note from another staff, the clef is the one at its position in the layer it crosses into
+        // For a note from another staff, the clef is the last one before it on the staff it crosses into
         const LayerElement *clefElement = element;
         if (element->m_crossLayer) {
             noteLayer = element->m_crossLayer;
-            clefElement = noteLayer->GetAtPos(element->GetDrawingX());
+            clefElement = element->m_crossStaff->GetClefChangeBefore(element);
         }
         const int noteLocation = PitchInterface::CalcLoc(note, noteLayer, clefElement);
         const int noteBottom = noteLocation - ((stemDir == STEMDIRECTION_down) ? 7 : 1);
