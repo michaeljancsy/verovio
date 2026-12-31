@@ -103,10 +103,10 @@ FunctorCode CalcSlurDirectionFunctor::VisitSlur(Slur *slur)
         const int startStaffN = start->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN();
         const int endStaffN = end->GetAncestorStaff(RESOLVE_CROSS_STAFF)->GetN();
         // Pass between the staves instead of going around the music of the staff where the slur ends
-        if (isAbove && (endStaffN < startStaffN)) {
+        if (isAbove && (endStaffN < startStaffN) && !slur->HasBulge()) {
             slur->SetDrawingCurveDir(SlurCurveDirection::AboveBelow);
         }
-        else if (!isAbove && (endStaffN > startStaffN)) {
+        else if (!isAbove && (endStaffN > startStaffN) && !slur->HasBulge()) {
             slur->SetDrawingCurveDir(SlurCurveDirection::BelowAbove);
         }
         else {
