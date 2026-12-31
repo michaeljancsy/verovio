@@ -114,9 +114,9 @@ FunctorCode JustifyXFunctor::VisitSystem(System *system)
     m_justifiableRatio
         = (double)(m_systemFullWidth - nonJustifiableWidth) / ((double)system->m_drawingJustifiableWidth);
 
-    if (m_justifiableRatio < 0.8) {
-        // Arbitrary value for avoiding over-compressed justification
-        LogWarning("Justification is highly compressed (ratio smaller than 0.8: %lf)", m_justifiableRatio);
+    if (m_justifiableRatio < 1.0) {
+        // The app decides how much compression is too much, so it needs to know about all of it
+        LogWarning("Justification is compressed (ratio smaller than 1.0: %lf)", m_justifiableRatio);
         LogWarning("\tSystem full width: %d", m_systemFullWidth);
         LogWarning("\tNon-justifiable width: %d", nonJustifiableWidth);
         LogWarning("\tDrawing justifiable width: %d", system->m_drawingJustifiableWidth);
