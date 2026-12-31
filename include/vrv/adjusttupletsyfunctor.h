@@ -32,14 +32,14 @@ public:
     /*
      * Abstract base implementation
      */
-    bool ImplementsEndInterface() const override { return false; }
+    bool ImplementsEndInterface() const override { return true; }
 
     /*
      * Functor interface
      */
     ///@{
     FunctorCode VisitSystem(System *system) override;
-    FunctorCode VisitTuplet(Tuplet *tuplet) override;
+    FunctorCode VisitTupletEnd(Tuplet *tuplet) override;
     ///@}
 
 protected:
@@ -71,6 +71,11 @@ private:
      * Adjust tuplet relative positioning based on beams
      */
     void AdjustTupletBracketBeamY(Tuplet *tuplet, TupletBracket *bracket, const Beam *beam, const Staff *staff) const;
+
+    /**
+     * Move the bracket and the num of a tuplet beyond those of the tuplets within it
+     */
+    void MoveTupletOffNestedTuplets(Tuplet *tuplet, const Staff *staff) const;
 
     // Calculate the vertical bracket adjustment based on a list of point obstacles
     int CalcBracketShift(Point referencePos, double slope, int sign, const std::list<Point> &obstacles) const;
