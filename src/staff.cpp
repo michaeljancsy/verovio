@@ -245,7 +245,7 @@ const Clef *Staff::GetClefChangeBefore(const LayerElement *element) const
     if (!element->GetAlignment()) return NULL;
     const Fraction time = element->GetAlignment()->GetTime();
 
-    // Each clef change with its time. A clef or its copy in another layer comes too late next to a longer note there.
+    // Each clef change with the earliest time of it and its copies, since one next to a longer note comes too late
     std::vector<std::pair<const Clef *, Fraction>> clefChanges;
     for (const Object *object : this->FindAllDescendantsByType(CLEF, false)) {
         const Clef *clef = vrv_cast<const Clef *>(object);
@@ -255,12 +255,11 @@ const Clef *Staff::GetClefChangeBefore(const LayerElement *element) const
         if (original && (original->GetFirstAncestor(STAFF) == this)) clef = original;
         auto iter = std::find_if(clefChanges.begin(), clefChanges.end(),
             [clef](const auto &clefChange) { return clefChange.first == clef; });
-        if (iter == clefChanges.end()) {
-            clefChanges.emplace_back(clef, alignment->GetTime());
+        if (iter != clefChanges.end()) {
+            if (iter->second <= alignment->GetTime()) continue;
+            clefChanges.erase(iter);
         }
-        else {
-            iter->second = std::min(iter->second, alignment->GetTime());
-        }
+        clefChanges.emplace_back(clef, alignment->GetTime());
     }
 
     const Clef *lastClef = NULL;
