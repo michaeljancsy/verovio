@@ -699,11 +699,15 @@ Fraction LayerElement::GetAlignmentDuration(
             ClassIdsComparison ids({ CHORD, NOTE, REST, SPACE });
             tuplet->FindAllDescendantsByComparison(&objects, &ids);
             if (objects.size() > 0) {
-                num = tuplet->GetNum();
-                numbase = tuplet->GetNumbase();
-                // Adjust VRV_UNSET and 0 - which is not valid in MEI anyway
-                num = std::max(1, num);
-                numbase = std::max(1, numbase);
+                num = 1;
+                numbase = 1;
+                // The ratio of a nested tuplet is relative to the one around it
+                while (tuplet) {
+                    // Adjust VRV_UNSET and 0 - which is not valid in MEI anyway
+                    num *= std::max(1, tuplet->GetNum());
+                    numbase *= std::max(1, tuplet->GetNumbase());
+                    tuplet = vrv_cast<const Tuplet *>(tuplet->GetFirstAncestor(TUPLET, MAX_TUPLET_DEPTH));
+                }
             }
         }
         const DurationInterface *duration = this->GetDurationInterface();

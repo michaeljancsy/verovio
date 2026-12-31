@@ -521,6 +521,11 @@ private:
     void RemoveLastFromStack(ClassId classId, Layer *layer);
 
     /**
+     * Close the tuplet that has the number of the one that starts now, if its stop is missing.
+     */
+    void CloseUnfinishedTuplet(const pugi::xml_node &tupletStart, Layer *layer);
+
+    /**
      * Check if element of classId type is present on the specified layer
      */
     bool IsInStack(ClassId classId, Layer *layer);
@@ -585,6 +590,8 @@ private:
     void FillSpace(Layer *layer, int dur, bool withClefs = false, int offset = 0);
     // The length of a gap in quarters
     static std::pair<int, int> GetGapFraction(int dur, int quarterDur);
+    // The num and numbase of all open tuplets of a layer together
+    std::pair<int, int> GetOpenTupletRatio(Layer *layer) const;
     ///@}
 
     /*
@@ -730,6 +737,8 @@ private:
     std::string m_ID;
     /* A map of stacks for piling open LayerElements (beams, tuplets, chords, btrem, ftrem) separately per layer */
     std::map<Layer *, std::vector<LayerElement *>> m_elementStackMap;
+    /* The numbers that tell the tuplets of a measure apart */
+    std::map<LayerElement *, int> m_tupletNumbers;
     /* A maps of time stamps (score time) to indicate write pointer of a given layer */
     std::map<Layer *, int> m_layerEndTimes;
     /* The divisions of a quarter in the measure of a given layer */

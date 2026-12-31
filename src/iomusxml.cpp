@@ -661,11 +661,47 @@ void MusicXmlInput::RemoveLastFromStack(ClassId classId, Layer *layer)
     }
 }
 
+void MusicXmlInput::CloseUnfinishedTuplet(const pugi::xml_node &tupletStart, Layer *layer)
+{
+    const int number = tupletStart.attribute("number").as_int(1);
+    // Tuplets within each other can have the same number, so look if there is a stop for both
+    const pugi::xml_node start = tupletStart.parent().parent();
+    const std::string voice = start.child("voice").text().as_string();
+    int openCount = 1;
+    for (pugi::xml_node note = start; note && (openCount > 0); note = note.next_sibling("note")) {
+        if (voice != note.child("voice").text().as_string()) continue;
+        for (const pugi::xpath_node &mark : note.select_nodes("notations/tuplet")) {
+            if (mark.node().attribute("number").as_int(1) != number) continue;
+            openCount += HasAttributeWithValue(mark.node(), "type", "start") ? 1 : -1;
+        }
+    }
+    if (openCount <= 0) return;
+
+    std::erase_if(m_elementStackMap.at(layer), [this, number](LayerElement *element) {
+        const auto iter = m_tupletNumbers.find(element);
+        return (iter != m_tupletNumbers.end()) && (iter->second == number);
+    });
+}
+
 bool MusicXmlInput::IsInStack(ClassId classId, Layer *layer)
 {
     return (m_elementStackMap.at(layer).end()
         != std::find_if(m_elementStackMap.at(layer).begin(), m_elementStackMap.at(layer).end(),
             [classId](LayerElement *element) { return element->Is(classId); }));
+}
+
+std::pair<int, int> MusicXmlInput::GetOpenTupletRatio(Layer *layer) const
+{
+    std::pair<int, int> ratio(1, 1);
+    for (const LayerElement *element : m_elementStackMap.at(layer)) {
+        if (!element->Is(TUPLET)) continue;
+        const Tuplet *tuplet = vrv_cast<const Tuplet *>(element);
+        ratio.first *= std::clamp(tuplet->GetNum(), 1, 100);
+        ratio.second *= std::clamp(tuplet->GetNumbase(), 1, 100);
+        // More than two or three levels only happen when stops are missing
+        if (std::max(ratio.first, ratio.second) > 10000) return { 1, 1 };
+    }
+    return ratio;
 }
 
 std::pair<int, int> MusicXmlInput::GetGapFraction(int dur, int quarterDur)
@@ -742,28 +778,20 @@ void MusicXmlInput::FillSpace(Layer *layer, int dur, bool withClefs, int offset)
     const auto [num, denom] = GetGapFraction(dur, m_ppq);
 
     // Within a tuplet, a written quarter does not last a quarter
-    int writtenNum = num;
-    int writtenDenom = denom;
-    const std::vector<LayerElement *> &stack = m_elementStackMap.at(layer);
-    const auto innermost = std::find_if(
-        stack.rbegin(), stack.rend(), [](const LayerElement *element) { return element->Is(TUPLET); });
-    if (innermost != stack.rend()) {
-        const Tuplet *tuplet = vrv_cast<const Tuplet *>(*innermost);
-        if (tuplet->HasNum() && tuplet->HasNumbase()) {
-            std::tie(writtenNum, writtenDenom)
-                = GetGapFraction(dur * tuplet->GetNum(), m_ppq * tuplet->GetNumbase());
-        }
-    }
+    const auto [tupletNum, tupletNumbase] = this->GetOpenTupletRatio(layer);
+    const auto [writtenNum, writtenDenom] = GetGapFraction(dur * tupletNum, m_ppq * tupletNumbase);
 
     if (!std::has_single_bit((unsigned int)writtenDenom)) {
-        // No sum of durations fills the gap, so stretch the longest one that fits to its length.
-        // Only the innermost tuplet changes a duration, so an outer one has no effect here.
+        // No sum of durations fills the gap, so stretch the longest one that fits to its length
         int units = 512;
-        while ((units > 1) && (units * denom > num * 256)) units /= 2;
-        const int divisor = std::gcd(units * denom, num * 256);
+        while ((units > 1) && (units * writtenDenom > writtenNum * 256)) units /= 2;
         Tuplet *tuplet = new Tuplet();
-        tuplet->SetNum(units * denom / divisor);
-        tuplet->SetNumbase(num * 256 / divisor);
+        // Starting from the length of the gap keeps the fraction simple, whatever tuplets are around it
+        const int stretchNum = units * denom * tupletNumbase;
+        const int stretchNumbase = 256 * num * tupletNum;
+        const int divisor = std::gcd(stretchNum, stretchNumbase);
+        tuplet->SetNum(stretchNum / divisor);
+        tuplet->SetNumbase(stretchNumbase / divisor);
         tuplet->SetNumVisible(BOOLEAN_false);
         tuplet->SetBracketVisible(BOOLEAN_false);
         Space *space = new Space();
@@ -2127,6 +2155,7 @@ bool MusicXmlInput::ReadMusicXmlMeasure(
     // LogDebug("Measure %s", node.attribute("number").as_string());
     // assert(m_elementStack.empty());
     m_elementStackMap.erase(m_elementStackMap.begin(), m_elementStackMap.end());
+    m_tupletNumbers.clear();
 
     // reset measure time
     m_durTotal = 0;
@@ -4382,8 +4411,9 @@ void MusicXmlInput::ReadMusicXmlNote(
     }
 
     // tuplet end
-    pugi::xpath_node tupletEnd = node.select_node("notations/tuplet[@type='stop']");
-    if (tupletEnd || (m_unmarkedTuplet && !nextIsChord)) {
+    size_t tupletEnds = node.select_nodes("notations/tuplet[@type='stop']").size();
+    if ((tupletEnds == 0) && m_unmarkedTuplet && !nextIsChord) tupletEnds = 1;
+    for (size_t i = 0; i < tupletEnds; ++i) {
         this->RemoveLastFromStack(TUPLET, layer);
     }
 
@@ -4626,11 +4656,40 @@ void MusicXmlInput::ReadMusicXmlSound(pugi::xml_node node, Measure *measure, Sec
 bool MusicXmlInput::ReadMusicXmlBeamsAndTuplets(const pugi::xml_node &node, Layer *layer, bool isChord)
 {
     pugi::xpath_node beamStart = node.select_node("beam[@number='1' and text()='begin']");
-    pugi::xpath_node tupletStart = node.select_node("notations/tuplet[@type='start']");
+    std::vector<pugi::xml_node> tupletStarts;
+    bool haveNumbers = true;
+    for (const pugi::xpath_node &start : node.select_nodes("notations/tuplet[@type='start']")) {
+        tupletStarts.push_back(start.node());
+        haveNumbers = haveNumbers && start.node().child("tuplet-actual");
+    }
+    // The note only gives the ratio of all its tuplets together
+    if (!haveNumbers) tupletStarts.resize(1);
+    if (!isChord) {
+        for (const pugi::xml_node &start : tupletStarts) this->CloseUnfinishedTuplet(start, layer);
+    }
     pugi::xpath_node currentMeasure = node.select_node("ancestor::measure");
 
+    const auto measureNodeChildren = currentMeasure.node().children();
+    std::vector<pugi::xml_node> currentMeasureNodes(measureNodeChildren.begin(), measureNodeChildren.end());
+    const auto getTupletEnd = [&](const pugi::xml_node &start) {
+        const int number = start.attribute("number").as_int(1);
+        const auto first = std::find(currentMeasureNodes.begin(), currentMeasureNodes.end(), node) + 1;
+        return std::find_if(first, currentMeasureNodes.end(), [number](const pugi::xml_node &next) {
+            const pugi::xpath_node_set stops = next.select_nodes("notations/tuplet[@type='stop']");
+            return std::any_of(stops.begin(), stops.end(),
+                [number](const pugi::xpath_node &stop) { return stop.node().attribute("number").as_int(1) == number; });
+        });
+    };
+    // The outer tuplets come first. If they end together, the numbers decide
+    std::sort(tupletStarts.begin(), tupletStarts.end(), [&](const pugi::xml_node &a, const pugi::xml_node &b) {
+        const auto endA = getTupletEnd(a);
+        const auto endB = getTupletEnd(b);
+        if (endA != endB) return endA > endB;
+        return a.attribute("number").as_int(1) < b.attribute("number").as_int(1);
+    });
+
     if (beamStart && this->IsBeamCrossingTuplet(node)) {
-        if (tupletStart) this->ReadMusicXmlTupletStart(node, tupletStart.node(), layer);
+        for (const pugi::xml_node &start : tupletStarts) this->ReadMusicXmlTupletStart(node, start, layer);
         return false; // Let the caller read this as a beamSpan.
     }
 
@@ -4642,25 +4701,18 @@ bool MusicXmlInput::ReadMusicXmlBeamsAndTuplets(const pugi::xml_node &node, Laye
             break;
         }
     }
-    pugi::xml_node tupletEnd = node.select_node("./following-sibling::note[notations/tuplet[@type='stop']]").node();
-
-    const auto measureNodeChildren = currentMeasure.node().children();
-    std::vector<pugi::xml_node> currentMeasureNodes(measureNodeChildren.begin(), measureNodeChildren.end());
     // in case note is a start of both beam and tuplet - need to figure which one is longer
-    if (beamStart && tupletStart) {
+    if (beamStart && !tupletStarts.empty()) {
         const auto beamEndIterator = std::find(currentMeasureNodes.begin(), currentMeasureNodes.end(), beamEnd);
-        const auto tupletEndIterator = std::find(currentMeasureNodes.begin(), currentMeasureNodes.end(), tupletEnd);
-
-        // find distance between iterator, i.e. whether beam or tuplet ends first.
-        // Negative number - beam ends first, positive - tuplet, zero - both are of the same length
-        const int distance = static_cast<int>(std::distance(beamEndIterator, tupletEndIterator));
-        if (distance > 0) {
-            if (!isChord) ReadMusicXmlTupletStart(node, tupletStart.node(), layer);
-            this->ReadMusicXmlBeamStart(node, beamStart.node(), layer);
+        // The tuplets that end after the beam go around it, and all others into it
+        const auto innerStart = std::find_if(tupletStarts.begin(), tupletStarts.end(),
+            [&](const pugi::xml_node &start) { return getTupletEnd(start) <= beamEndIterator; });
+        for (auto iter = tupletStarts.begin(); !isChord && (iter != innerStart); ++iter) {
+            this->ReadMusicXmlTupletStart(node, *iter, layer);
         }
-        else {
-            this->ReadMusicXmlBeamStart(node, beamStart.node(), layer);
-            if (!isChord) ReadMusicXmlTupletStart(node, tupletStart.node(), layer);
+        this->ReadMusicXmlBeamStart(node, beamStart.node(), layer);
+        for (auto iter = innerStart; !isChord && (iter != tupletStarts.end()); ++iter) {
+            this->ReadMusicXmlTupletStart(node, *iter, layer);
         }
     }
     // If note is a start of the beam only - check that the beam ends in the same measure and on the same staff
@@ -4685,9 +4737,9 @@ bool MusicXmlInput::ReadMusicXmlBeamsAndTuplets(const pugi::xml_node &node, Laye
         }
         this->ReadMusicXmlBeamStart(node, beamStart.node(), layer);
     }
-    // no special logic needed if we have just tupletStart - just read it as is
-    else if (tupletStart) {
-        if (!isChord) ReadMusicXmlTupletStart(node, tupletStart.node(), layer);
+    // no special logic needed if we have just tuplet starts - just read them as they are
+    else if (!isChord) {
+        for (const pugi::xml_node &start : tupletStarts) this->ReadMusicXmlTupletStart(node, start, layer);
     }
 
     return true;
@@ -4775,11 +4827,27 @@ void MusicXmlInput::ReadMusicXmlTupletStart(const pugi::xml_node &node, const pu
 
     if (!tupletStart) return;
 
+    int num = node.select_node("time-modification/actual-notes").node().text().as_int();
+    int numbase = node.select_node("time-modification/normal-notes").node().text().as_int();
+    // This is the ratio of all tuplets around the note together
+    const auto [outerNum, outerNumbase] = this->GetOpenTupletRatio(layer);
+    if ((num % outerNum == 0) && (numbase % outerNumbase == 0)) {
+        num /= outerNum;
+        numbase /= outerNumbase;
+    }
+    else {
+        num *= outerNumbase;
+        numbase *= outerNum;
+        const int divisor = std::gcd(num, numbase);
+        num /= divisor;
+        numbase /= divisor;
+    }
+    const bool isNested
+        = this->IsInStack(TUPLET, layer) || (node.select_nodes("notations/tuplet[@type='start']").size() > 1);
     Tuplet *tuplet = new Tuplet();
     this->AddLayerElement(layer, tuplet);
     m_elementStackMap.at(layer).push_back(tuplet);
-    short int num = node.select_node("time-modification/actual-notes").node().text().as_int();
-    short int numbase = node.select_node("time-modification/normal-notes").node().text().as_int();
+    m_tupletNumbers[tuplet] = tupletStart.attribute("number").as_int(1);
     if (tupletStart.first_child()) {
         num = tupletStart.select_node("tuplet-actual/tuplet-number").node().text().as_int();
         numbase = tupletStart.select_node("tuplet-normal/tuplet-number").node().text().as_int();
@@ -4791,7 +4859,9 @@ void MusicXmlInput::ReadMusicXmlTupletStart(const pugi::xml_node &node, const pu
     tuplet->SetNumFormat(ConvertTupletNumberValue(tupletStart.attribute("show-number").as_string()));
     if (HasAttributeWithValue(tupletStart, "show-number", "none")) tuplet->SetNumVisible(BOOLEAN_false);
     tuplet->SetBracketVisible(ConvertWordToBool(tupletStart.attribute("bracket").as_string()));
-    if (HasAttributeWithValue(tupletStart.parent(), "print-object", "no")) {
+    // Two in the time of two around or within other tuplets tells the player nothing
+    const bool isPointless = isNested && num && (num == numbase);
+    if (isPointless || HasAttributeWithValue(tupletStart.parent(), "print-object", "no")) {
         tuplet->SetNumVisible(BOOLEAN_false);
         tuplet->SetBracketVisible(BOOLEAN_false);
     }
