@@ -320,21 +320,30 @@ void MusicXmlInput::InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, in
             this->InsertClefIntoObject(start->second, clefToAdd, otherLayer, scoreOnset, false);
         }
         else {
+            auto &times = m_layerTimes.at(otherLayer);
+            const bool isAfterLayer = (start == times.end());
+            if (isAfterLayer) this->FillLayerBeforeClef(otherLayer, scoreOnset);
+            const auto end = isAfterLayer ? times.end() : times.upper_bound(start->first);
+            // Grace notes are always drawn after a clef at their time
+            LayerElement *graceNote = NULL;
+            for (auto iter = end; iter != times.begin(); --iter) {
+                const auto &[time, element] = *std::prev(iter);
+                if ((time != std::prev(end)->first) || !element->IsGraceNote()) break;
+                graceNote = element;
+            }
+            if (graceNote) {
+                this->InsertClefIntoObject(graceNote, clefToAdd, otherLayer, scoreOnset, false);
+            }
             // If corresponding time couldn't be found (i.e. it's higher than any other duration in the layer) - add
             // clef to the end of the layer
-            if (start == m_layerTimes.at(otherLayer).end()) {
-                this->FillLayerBeforeClef(otherLayer, scoreOnset);
+            else if (isAfterLayer) {
                 otherLayer->AddChild(clefToAdd);
-                m_layerTimes.at(otherLayer).emplace(std::prev(m_layerTimes.at(otherLayer).end())->first, clefToAdd);
+                times.emplace(std::prev(times.end())->first, clefToAdd);
             }
             else {
                 // Always try to add clefs at the end of current duration, to honor their order in the musicxml
                 const int actualScoreOnSet = start->first;
-                auto last = std::prev(m_layerTimes.at(otherLayer).upper_bound(actualScoreOnSet));
-                // But grace notes are always drawn after a clef at their time
-                while ((last != start) && last->second->IsGraceNote()) --last;
-                const bool insertAfter = !last->second->IsGraceNote();
-                this->InsertClefIntoObject(last->second, clefToAdd, otherLayer, actualScoreOnSet, insertAfter);
+                this->InsertClefIntoObject(std::prev(end)->second, clefToAdd, otherLayer, actualScoreOnSet, true);
             }
         }
     }
@@ -4046,7 +4055,7 @@ void MusicXmlInput::ReadMusicXmlNote(
             m_trillStack.push_back({ trill, openTrill });
         }
         for (pugi::xml_node xmlAccidMark = xmlTrill.node().next_sibling("accidental-mark"); xmlAccidMark;
-             xmlAccidMark = xmlAccidMark.next_sibling("accidental-mark")) {
+            xmlAccidMark = xmlAccidMark.next_sibling("accidental-mark")) {
             if (HasAttributeWithValue(xmlAccidMark, "placement", "below")) {
                 trill->SetAccidlower(ConvertAccidentalToAccid(xmlAccidMark.text().as_string()));
             }
@@ -4084,7 +4093,7 @@ void MusicXmlInput::ReadMusicXmlNote(
         turn->SetPlace(turn->AttPlacementRelStaff::StrToStaffrel(xmlTurn.node().attribute("placement").as_string()));
         turn->SetForm(turnLog_FORM_upper);
         for (pugi::xml_node xmlAccidMark = xmlTurn.node().next_sibling("accidental-mark"); xmlAccidMark;
-             xmlAccidMark = xmlAccidMark.next_sibling("accidental-mark")) {
+            xmlAccidMark = xmlAccidMark.next_sibling("accidental-mark")) {
             if (HasAttributeWithValue(xmlAccidMark, "placement", "above")) {
                 turn->SetAccidupper(ConvertAccidentalToAccid(xmlAccidMark.text().as_string()));
             }
@@ -4511,8 +4520,8 @@ bool MusicXmlInput::IsBeamCrossingTuplet(const pugi::xml_node &node) const
     std::set<int> startedWithBeam = tupletNumbers(node, "start");
     std::set<int> startedWithinBeam;
     const std::set<int> stopped = tupletNumbers(node, "stop");
-    bool isCrossing
-        = std::any_of(stopped.begin(), stopped.end(), [&](int number) { return !startedWithBeam.contains(number); });
+    bool isCrossing = std::any_of(
+        stopped.begin(), stopped.end(), [&](int number) { return !startedWithBeam.contains(number); });
     // The notes after a backup are in another layer
     for (pugi::xml_node note = node.next_sibling(); note && !IsElement(note, "backup"); note = note.next_sibling()) {
         if (!IsElement(note, "note") || note.child("grace") || note.child("chord")) continue;
@@ -5515,7 +5524,7 @@ std::pair<std::vector<int>, int> MusicXmlInput::GetMeterSigGrpValues(const pugi:
     int maxUnit = 0;
     std::vector<int> meterCounts;
     for (auto iter1 = beats.begin(), iter2 = beat_type.begin(); (iter1 != beats.end()) && (iter2 != beat_type.end());
-         ++iter1, ++iter2) {
+        ++iter1, ++iter2) {
         // Process current beat/beat-type combination and add it to the meterSigGrp
         MeterSig *meterSig = new MeterSig();
         data_METERCOUNT_pair count = meterSig->AttMeterSigLog::StrToMetercountPair(iter1->node().text().as_string());

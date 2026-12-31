@@ -9,6 +9,7 @@
 
 //----------------------------------------------------------------------------
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <iterator>
@@ -244,16 +245,30 @@ const Clef *Staff::GetClefChangeBefore(const LayerElement *element) const
     if (!element->GetAlignment()) return NULL;
     const Fraction time = element->GetAlignment()->GetTime();
 
-    const Clef *lastClef = NULL;
+    // Each clef change with its time. A clef or its copy in another layer comes too late next to a longer note there.
+    std::vector<std::pair<const Clef *, Fraction>> clefChanges;
     for (const Object *object : this->FindAllDescendantsByType(CLEF, false)) {
         const Clef *clef = vrv_cast<const Clef *>(object);
         const Alignment *alignment = clef->GetAlignment();
-        if (!alignment || (alignment->GetType() != ALIGNMENT_CLEF) || (alignment->GetTime() > time)) continue;
-        if (clef->m_crossStaff && (clef->m_crossStaff != this)) continue;
-        // The copy in another layer stands later when a longer note is sounding there
-        const Object *original = clef->GetSameasLink();
-        if (original && (original->GetFirstAncestor(STAFF) == this)) continue;
-        if (!lastClef || (alignment->GetTime() >= lastClef->GetAlignment()->GetTime())) lastClef = clef;
+        if (!alignment || (alignment->GetType() != ALIGNMENT_CLEF) || clef->m_crossStaff) continue;
+        const Clef *original = dynamic_cast<const Clef *>(clef->GetSameasLink());
+        if (original && (original->GetFirstAncestor(STAFF) == this)) clef = original;
+        auto iter = std::find_if(clefChanges.begin(), clefChanges.end(),
+            [clef](const auto &clefChange) { return clefChange.first == clef; });
+        if (iter == clefChanges.end()) {
+            clefChanges.emplace_back(clef, alignment->GetTime());
+        }
+        else {
+            iter->second = std::min(iter->second, alignment->GetTime());
+        }
+    }
+
+    const Clef *lastClef = NULL;
+    Fraction lastTime;
+    for (const auto &[clef, clefTime] : clefChanges) {
+        if ((clefTime > time) || (lastClef && (clefTime < lastTime))) continue;
+        lastClef = clef;
+        lastTime = clefTime;
     }
     return lastClef;
 }
