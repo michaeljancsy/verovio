@@ -110,6 +110,13 @@ enum MordentExtSymbolFlags {
 
 enum class MetronomeElements { BEAT_UNIT, BEAT_UNIT_DOT, PER_MINUTE, SEPARATOR };
 
+// These last the whole measure, whatever duration the file gives
+static bool HasWholeMeasureSign(Object *parent)
+{
+    ClassIdsComparison isWholeMeasure({ MREST, MRPT, MULTIREST, MULTIRPT });
+    return parent->FindDescendantByComparison(&isWholeMeasure);
+}
+
 //----------------------------------------------------------------------------
 // MusicXmlInput
 //----------------------------------------------------------------------------
@@ -214,11 +221,12 @@ void MusicXmlInput::ProcessClefChangeQueue(Section *section)
             delete clefChange.m_clef;
             continue;
         }
-        // A clef at a start repeat sign stands after it, where the player comes back to. If a rest fills the
-        // measure, there is no place for the clef in front of it
+        // A clef at a start repeat sign stands after it, where the player comes back to. It stays before the barline
+        // if a new key or meter follows, or if the measure has no place for a clef in front of its content
+        const Object *previous = section->GetPrevious(currentMeasure);
         const bool isAfterBarline = clefChange.m_afterBarline
-            || ((currentMeasure->GetLeft() == BARRENDITION_rptstart)
-                && !clefChange.m_staff->FindDescendantByType(MREST));
+            || ((currentMeasure->GetLeft() == BARRENDITION_rptstart) && !(previous && previous->Is(SCOREDEF))
+                && !HasWholeMeasureSign(clefChange.m_staff));
         if (!clefChange.m_scoreOnset && !isAfterBarline) {
             Measure *previousMeasure = NULL;
             // First try to check whether current measure already exists in the section. Since *measure might
@@ -418,9 +426,7 @@ void MusicXmlInput::FillLayerBeforeClef(Layer *layer, int scoreOnset)
     const Object *measure = layer->GetFirstAncestor(MEASURE);
     if (!measure || !m_layerEndTimes.contains(layer)) return;
 
-    // These last the whole measure, whatever duration the file gives
-    ClassIdsComparison isWholeMeasure({ MREST, MRPT, MULTIREST, MULTIRPT });
-    if (layer->FindDescendantByComparison(&isWholeMeasure)) return;
+    if (HasWholeMeasureSign(layer)) return;
 
     // The other parts can have other divisions
     const int ppq = m_layerPpqs.at(layer);
