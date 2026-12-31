@@ -1169,7 +1169,11 @@ std::pair<int, bool> LayerElement::CalcElementHorizontalOverlap(const Doc *doc,
                     else if ((currentNote->GetDrawingDur() > DURATION_2) && (previousDuration > DURATION_2)) {
                         isInUnison = true;
                     }
-                    if (isInUnison && (currentNote->GetDots() == previousNote->GetDots())) {
+                    // One of two black notes can have a dot, as long as each has its own stem
+                    const bool canDifferInDots = (currentNote->GetDrawingDur() > DURATION_2)
+                        && ((currentNote->GetDots() <= 0) || (previousNote->GetDots() <= 0))
+                        && (previousNote->GetDrawingStemDir() != currentNote->GetDrawingStemDir());
+                    if (isInUnison && (canDifferInDots || (currentNote->GetDots() == previousNote->GetDots()))) {
                         continue;
                     }
                     else {
