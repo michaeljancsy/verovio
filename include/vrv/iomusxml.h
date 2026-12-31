@@ -437,6 +437,16 @@ private:
      */
     void InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, int scoreOnSet);
 
+    /*
+     * How far two times in a layer can be apart and still mean the same one
+     */
+    int GetOnsetTolerance(Layer *layer) const;
+
+    /*
+     * The first element of a layer at or after the given time
+     */
+    std::multimap<int, LayerElement *>::iterator FindOnset(Layer *layer, int scoreOnset);
+
     /**
      * Fill a layer that ends early up to a clef change, but not beyond the last note of the measure
      */

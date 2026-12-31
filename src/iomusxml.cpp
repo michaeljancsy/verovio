@@ -296,7 +296,7 @@ void MusicXmlInput::InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, in
     auto nextOnset = [this, scoreOnset](Object *object) {
         const auto times = m_layerTimes.find(vrv_cast<Layer *>(object));
         if (times == m_layerTimes.end()) return std::numeric_limits<int>::max();
-        const auto next = times->second.lower_bound(scoreOnset);
+        const auto next = this->FindOnset(times->first, scoreOnset);
         if (next != times->second.end()) return next->first;
         // A layer that ends earlier is filled up to the clef
         const auto layerEnd = m_layerEndTimes.find(times->first);
@@ -311,7 +311,7 @@ void MusicXmlInput::InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, in
         Layer *otherLayer = vrv_cast<Layer *>(listLayer);
         if (m_layerTimes.find(otherLayer) == m_layerTimes.end()) continue;
         // Get first element for the same (or higher if same is not present) duration
-        const auto &start = m_layerTimes.at(otherLayer).lower_bound(scoreOnset);
+        const auto start = this->FindOnset(otherLayer, scoreOnset);
         // Add either clef or #sameas, depending on the layer we're adding to
         Clef *clefToAdd = NULL;
         if (listLayer == layer) {
@@ -354,6 +354,21 @@ void MusicXmlInput::InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, in
             }
         }
     }
+}
+
+int MusicXmlInput::GetOnsetTolerance(Layer *layer) const
+{
+    // The durations of tuplets in the file can be rounded, so less than a 256th is no difference
+    const auto ppq = m_layerPpqs.find(layer);
+    return (ppq == m_layerPpqs.end()) ? 0 : ppq->second / 64;
+}
+
+std::multimap<int, LayerElement *>::iterator MusicXmlInput::FindOnset(Layer *layer, int scoreOnset)
+{
+    std::multimap<int, LayerElement *> &times = m_layerTimes.at(layer);
+    // Notes can be shorter than the tolerance, so an exact match comes first
+    const int tolerance = times.contains(scoreOnset) ? 0 : this->GetOnsetTolerance(layer);
+    return times.lower_bound(scoreOnset - tolerance);
 }
 
 void MusicXmlInput::FillLayerBeforeClef(Layer *layer, int scoreOnset)
