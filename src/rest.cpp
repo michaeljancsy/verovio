@@ -462,9 +462,8 @@ bool Rest::CoversOtherRests(const Layer *layer, int location, bool includeLater,
     return false;
 }
 
-bool Rest::BelongsAbove(const Layer *layer, int noteLocation, bool &isAbove) const
+const Note *Rest::GetOwnNote(const Layer *layer) const
 {
-    // The next note in the layer of the rest decides, or else the last one
     const Note *ownNote = NULL;
     for (const Object *object : layer->FindAllDescendantsByType(NOTE)) {
         const Note *note = vrv_cast<const Note *>(object);
@@ -472,6 +471,12 @@ bool Rest::BelongsAbove(const Layer *layer, int noteLocation, bool &isAbove) con
         ownNote = note;
         if (Object::IsPreOrdered(this, note)) break;
     }
+    return ownNote;
+}
+
+bool Rest::BelongsAbove(const Layer *layer, int noteLocation, bool &isAbove) const
+{
+    const Note *ownNote = this->GetOwnNote(layer);
     if (!ownNote) return false;
 
     const Chord *chord = ownNote->IsChordTone();
@@ -495,7 +500,13 @@ int Rest::GetLocationOffStem(const Layer *layer, int location) const
     if (!this->CoversOtherLayers(layer, location, true, &noteLocation)) return location;
 
     bool moveUp = false;
-    if (!this->BelongsAbove(layer, noteLocation, moveUp)) return location;
+    if (!this->GetOwnNote(layer)) {
+        // A stem points away from the other layers, so the rest belongs on the other side of the note
+        moveUp = (location < noteLocation);
+    }
+    else if (!this->BelongsAbove(layer, noteLocation, moveUp)) {
+        return location;
+    }
 
     // Going past the end of the stem leads away from the notes, so there the limit is lower
     const bool passesNote = (moveUp == (location < noteLocation));

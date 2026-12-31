@@ -109,7 +109,8 @@ public:
 
     /**
      * Get the location for a rest that touches a stem of another layer, but no note head and no rest.
-     * It moves to the side where the notes of its own layer are. In all other cases the location stays the same.
+     * It moves to the side where the notes of its own layer are, or away from the stem if there are none. In all other
+     * cases the location stays the same.
      */
     int GetLocationOffStem(const Layer *layer, int location) const;
 
@@ -226,6 +227,11 @@ private:
      * come later in the document only have their location once the whole staff has been visited.
      */
     bool CoversOtherRests(const Layer *layer, int location, bool includeLater, double gap = 0.0) const;
+
+    /**
+     * The next visible note in the layer of the rest, or else the last one. Grace notes don't count.
+     */
+    const Note *GetOwnNote(const Layer *layer) const;
 
     /**
      * Whether the rest belongs above a note of another layer, judged by the notes of its own layer.
