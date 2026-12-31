@@ -330,9 +330,11 @@ void MusicXmlInput::InsertClefToLayer(Staff *staff, Layer *layer, Clef *clef, in
             else {
                 // Always try to add clefs at the end of current duration, to honor their order in the musicxml
                 const int actualScoreOnSet = start->first;
-                auto end = m_layerTimes.at(otherLayer).upper_bound(actualScoreOnSet);
-                LayerElement *layerElement = (--end)->second;
-                this->InsertClefIntoObject(layerElement, clefToAdd, otherLayer, actualScoreOnSet, true);
+                auto last = std::prev(m_layerTimes.at(otherLayer).upper_bound(actualScoreOnSet));
+                // But grace notes are always drawn after a clef at their time
+                while ((last != start) && last->second->IsGraceNote()) --last;
+                const bool insertAfter = !last->second->IsGraceNote();
+                this->InsertClefIntoObject(last->second, clefToAdd, otherLayer, actualScoreOnSet, insertAfter);
             }
         }
     }
