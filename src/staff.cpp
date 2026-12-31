@@ -9,6 +9,7 @@
 
 //----------------------------------------------------------------------------
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <iterator>
@@ -16,6 +17,7 @@
 
 //----------------------------------------------------------------------------
 
+#include "clef.h"
 #include "comparison.h"
 #include "doc.h"
 #include "editorial.h"
@@ -231,6 +233,43 @@ int Staff::GetDrawingStaffNotationSize() const
     if (this->IsTabLuteGerman()) return std::round(m_drawingStaffSize / GERMAN_TAB_STAFF_RATIO);
 
     return (this->IsTablature()) ? std::round(m_drawingStaffSize / TABLATURE_STAFF_RATIO) : m_drawingStaffSize;
+}
+
+Clef *Staff::GetClefChangeBefore(const LayerElement *element)
+{
+    return const_cast<Clef *>(std::as_const(*this).GetClefChangeBefore(element));
+}
+
+const Clef *Staff::GetClefChangeBefore(const LayerElement *element) const
+{
+    if (!element->GetAlignment()) return NULL;
+    const Fraction time = element->GetAlignment()->GetTime();
+
+    // Each clef change with the earliest time of it and its copies, since one next to a longer note comes too late
+    std::vector<std::pair<const Clef *, Fraction>> clefChanges;
+    for (const Object *object : this->FindAllDescendantsByType(CLEF, false)) {
+        const Clef *clef = vrv_cast<const Clef *>(object);
+        const Alignment *alignment = clef->GetAlignment();
+        if (!alignment || (alignment->GetType() != ALIGNMENT_CLEF) || clef->m_crossStaff) continue;
+        const Clef *original = dynamic_cast<const Clef *>(clef->GetSameasLink());
+        if (original && (original->GetFirstAncestor(STAFF) == this)) clef = original;
+        auto iter = std::find_if(clefChanges.begin(), clefChanges.end(),
+            [clef](const auto &clefChange) { return clefChange.first == clef; });
+        if (iter != clefChanges.end()) {
+            if (iter->second <= alignment->GetTime()) continue;
+            clefChanges.erase(iter);
+        }
+        clefChanges.emplace_back(clef, alignment->GetTime());
+    }
+
+    const Clef *lastClef = NULL;
+    Fraction lastTime;
+    for (const auto &[clef, clefTime] : clefChanges) {
+        if ((clefTime > time) || (lastClef && (clefTime < lastTime))) continue;
+        lastClef = clef;
+        lastTime = clefTime;
+    }
+    return lastClef;
 }
 
 bool Staff::DrawingIsVisible() const
