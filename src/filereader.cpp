@@ -17,6 +17,8 @@
 
 //----------------------------------------------------------------------------
 
+// Archives come from memory. The file functions call stat, for which Apple wants a reason.
+#define MINIZ_NO_STDIO
 #include "zip_file.hpp"
 
 namespace vrv {
