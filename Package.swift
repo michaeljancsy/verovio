@@ -48,7 +48,7 @@ let package = Package(
             sources: ["bindings/swift-toolkit"],
             resources: [
                 .copy("data"),
-                .process("bindings/swift-toolkit/PrivacyInfo.xcprivacy")
+                .process("bindings/swift-resources/PrivacyInfo.xcprivacy")
             ]
         ),
         .testTarget(
