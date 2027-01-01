@@ -46,7 +46,10 @@ let package = Package(
             dependencies: ["VerovioCore"],
             path: ".",
             sources: ["bindings/swift-toolkit"],
-            resources: [.copy("data")]
+            resources: [
+                .copy("data"),
+                .process("bindings/swift-toolkit/PrivacyInfo.xcprivacy")
+            ]
         ),
         .testTarget(
             name: "VerovioToolkitTests",
